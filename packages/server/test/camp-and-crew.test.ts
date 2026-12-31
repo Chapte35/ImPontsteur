@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import {
-  CRANE,
   DRAWBRIDGE,
   DROWNING,
   FIRE_BARREL,
@@ -142,23 +141,6 @@ test('tomber à l’eau coûte du temps, un collègue peut l’abréger', () => 
   assert.equal(game.frame.poses.ana, 'swim', 'il barbote encore');
   run(game, DROWNING.repeatSeconds + 2);
   assert.notEqual(game.frame.poses.ana, 'swim');
-});
-
-test('la grue exige deux personnes, chacune à son poste', () => {
-  const { game } = createGame({ ana: 'mechanic', bob: 'foreman' }, 'prefab');
-  start(game);
-  const { stations } = getLevel('prefab');
-  const [crane, hook] = ['crane', 'hook'].map((kind) => stations.find((item) => item.kind === kind));
-  assert.ok(crane && hook);
-  walkTo(game, 'ana', crane.position.x, crane.position.z + 1.4);
-  hold(game, 'ana', { use: true });
-  run(game, CRANE.seconds + 1);
-  assert.equal(game.state.filledSlots.length, 0, 'seule, rien ne bouge');
-  walkTo(game, 'bob', hook.position.x, hook.position.z + 1.8);
-  hold(game, 'ana', { use: true });
-  hold(game, 'bob', { use: true });
-  run(game, CRANE.seconds + 0.5);
-  assert.equal(game.state.filledSlots.length, 1);
 });
 
 function playBoat(isHeld: boolean): Harness {

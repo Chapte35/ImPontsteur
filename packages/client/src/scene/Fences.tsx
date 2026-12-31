@@ -5,6 +5,7 @@ import type { BufferGeometry, Group } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { snapshots } from '../game/snapshots';
 import { useLevel } from '../game/useLevel';
+import { Baked } from './Baked';
 import { box, post, range } from './geometry-kit';
 import { InstancedField } from './models';
 import type { Placement } from './models';
@@ -82,21 +83,25 @@ function RoadGate({ x }: { x: number }) {
   });
   return (
     <group position={[x, 0, 0]}>
-      <mesh castShadow position={[0, 0.6, ROAD_GAP]}>
-        <boxGeometry args={[0.45, 1.2, 0.45]} />
-        <meshStandardMaterial color="#f0b429" />
-      </mesh>
-      <mesh castShadow position={[0, 0.5, -ROAD_GAP]}>
-        <boxGeometry args={[0.2, 1, 0.2]} />
-        <meshStandardMaterial color="#5d6872" />
-      </mesh>
+      <Baked>
+        <mesh castShadow position={[0, 0.6, ROAD_GAP]}>
+          <boxGeometry args={[0.45, 1.2, 0.45]} />
+          <meshStandardMaterial color="#f0b429" />
+        </mesh>
+        <mesh castShadow position={[0, 0.5, -ROAD_GAP]}>
+          <boxGeometry args={[0.2, 1, 0.2]} />
+          <meshStandardMaterial color="#5d6872" />
+        </mesh>
+      </Baked>
       <group ref={arm} position={[0, 1.05, ROAD_GAP]}>
-        {range(8).map((i) => (
-          <mesh key={i} castShadow position={[0, 0, -(i + 0.5) * ((ROAD_GAP * 2) / 8)]}>
-            <boxGeometry args={[0.12, 0.16, (ROAD_GAP * 2) / 8]} />
-            <meshStandardMaterial color={i % 2 ? '#f4f1e8' : '#d8402a'} />
-          </mesh>
-        ))}
+      <Baked>
+          {range(8).map((i) => (
+            <mesh key={i} castShadow position={[0, 0, -(i + 0.5) * ((ROAD_GAP * 2) / 8)]}>
+              <boxGeometry args={[0.12, 0.16, (ROAD_GAP * 2) / 8]} />
+              <meshStandardMaterial color={i % 2 ? '#f4f1e8' : '#d8402a'} />
+            </mesh>
+          ))}
+      </Baked>
       </group>
     </group>
   );

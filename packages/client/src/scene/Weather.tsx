@@ -1,5 +1,6 @@
 import type { Weather as WeatherKind } from '@pont/shared';
 import { useFrame } from '@react-three/fiber';
+import { useQuality } from '../game/useQuality';
 import { useMemo, useRef } from 'react';
 import { InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
 
@@ -27,14 +28,17 @@ const AREA = { x: 46, y: 22, z: 34 };
 const wrap = (value: number, size: number): number => ((value % size) + size) % size;
 
 export function Weather({ kind }: { kind: WeatherKind }) {
-  return kind === 'clear' ? null : <Precipitation key={kind} spec={SPECS[kind]} />;
+  const { density } = useQuality();
+  if (kind === 'clear') return null;
+  const count = Math.round(SPECS[kind].count * density);
+  return <Precipitation key={`${kind}:${count}`} spec={SPECS[kind]} count={count} />;
 }
 
-function Precipitation({ spec }: { spec: WeatherSpec }) {
+function Precipitation({ spec, count }: { spec: WeatherSpec; count: number }) {
   const ref = useRef<InstancedMesh>(null);
   const seeds = useMemo(
-    () => Array.from({ length: spec.count }, () => new Vector3(Math.random() * AREA.x, Math.random() * AREA.y, Math.random() * AREA.z)),
-    [spec],
+    () => Array.from({ length: count }, () => new Vector3(Math.random() * AREA.x, Math.random() * AREA.y, Math.random() * AREA.z)),
+    [count],
   );
   const scratch = useMemo(() => ({ matrix: new Matrix4(), position: new Vector3(), rotation: new Quaternion(), axis: new Vector3(0.5, 0.7, 0.5).normalize() }), []);
   useFrame(({ clock, camera }) => {
@@ -59,7 +63,7 @@ function Precipitation({ spec }: { spec: WeatherSpec }) {
     mesh.instanceMatrix.needsUpdate = true;
   });
   return (
-    <instancedMesh ref={ref} args={[undefined, undefined, spec.count]} frustumCulled={false}>
+    <instancedMesh ref={ref} args={[undefined, undefined, count]} frustumCulled={false}>
       <boxGeometry args={spec.size} />
       <meshBasicMaterial color={spec.color} transparent opacity={0.8} />
     </instancedMesh>

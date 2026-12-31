@@ -1,5 +1,6 @@
 import { useSettings } from '../game/settings';
 import type { Action } from '../game/settings';
+import { useDevice } from './gamepad';
 import type { Controls, InputSource } from './InputSource';
 
 const MOUSE_SENSITIVITY = 0.0025;
@@ -38,6 +39,7 @@ export class KeyboardMouseSource implements InputSource {
     element.addEventListener(
       'click',
       () => {
+        if (useDevice.getState().device === 'touch') return;
         // Le navigateur refuse la capture juste après Échap : le clic suivant passera.
         void Promise.resolve(element.requestPointerLock()).catch(() => undefined);
       },

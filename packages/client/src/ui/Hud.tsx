@@ -1,5 +1,6 @@
 import { FIXINGS, JOBS, MATCH, getVehicle } from '@pont/shared';
-import type { PieceKind } from '@pont/shared';
+import type { PieceKind, PrivateState } from '@pont/shared';
+import { send } from '../game/connection';
 import { useKeyLabels } from '../game/settings';
 import { useGameStore } from '../game/store';
 import { useDevice } from '../input/gamepad';
@@ -7,21 +8,31 @@ import { useLevel } from '../game/useLevel';
 import { Key, useMoveLabel } from './Key';
 import { LobbyPanel } from './LobbyPanel';
 import { MenuButtons } from './Menus';
+import { MondayRules, MondayWheel } from './Monday';
 import { ResultPanel } from './ResultPanel';
 import { SabotageShop } from './SabotageShop';
+import { PerkPicker, SecretCards } from './SecretCards';
 import { useHotkeys } from './useHotkeys';
+import { useIsTouch } from './useTouchScreen';
 import { VotePanel } from './VotePanel';
 
 export function Hud() {
   useHotkeys();
+  const isTouch = useIsTouch();
   const phase = useGameStore((state) => state.game.phase);
   return (
     <div className="hud" data-phase={phase}>
       <TopBar />
       <Crew />
+      <ReadyButton />
       {phase === 'lobby' && <LobbyPanel />}
-      {phase === 'build' && <Checklist />}
-      {(phase === 'build' || phase === 'test') && <AbilityCard />}
+      <div className="left-stack">
+        {phase !== 'lobby' && phase !== 'result' && <SecretCards />}
+        {phase === 'build' && <Checklist />}
+      </div>
+      <PerkPicker />
+      <MondayWheel />
+      {(phase === 'build' || phase === 'test') && !isTouch && <AbilityCard />}
       {phase === 'build' && <SabotageShop />}
       <Messages />
       <SwimPanel />
@@ -59,6 +70,7 @@ function TopBar() {
       </div>
       {timeLeft !== null && <time data-urgent={timeLeft <= 20}>{formatTime(timeLeft)}</time>}
       {phase === 'test' && <time>{isBoatComing ? 'BATEAU' : 'TEST'}</time>}
+      <MondayRules />
     </header>
   );
 }
@@ -77,6 +89,7 @@ function Crew() {
               <span className="helmet" style={{ background: person.color }} />
               {person.name}
               {person.bot && <em>bot</em>}
+              {person.away && <em>déconnecté</em>}
               {person.suspended && <em>mis à pied</em>}
               {showsReady && !person.bot && person.ready && <em className="ready">prêt</em>}
             </li>
@@ -170,6 +183,10 @@ function SwimPanel() {
   );
 }
 
+/** Ce que fera le crochet, là, maintenant. */
+export const craneVerb = ({ load, canGrab, canPlace }: NonNullable<PrivateState['crane']>): string =>
+  load === 'none' ? (canGrab ? 'accrocher un bloc' : 'attraper') : canPlace ? 'POSER' : 'tout lâcher';
+
 function ActionBar() {
   const phase = useGameStore((state) => state.game.phase);
   const me = useGameStore((state) => state.me);
@@ -179,6 +196,7 @@ function ActionBar() {
     (state) => state.game.people.find((person) => person.id === state.playerId)?.suspended ?? false,
   );
   const isPad = useDevice((state) => state.device === 'gamepad');
+  const isTouch = useIsTouch();
   if (phase === 'vote' || phase === 'result' || me.swimSeconds > 0) return null;
 
   if (me.working) {
@@ -190,6 +208,28 @@ function ActionBar() {
         </div>
       </footer>
     );
+  }
+  if (me.crane && !isTouch) {
+    return (
+      <footer className="action-bar">
+        <Key label={move}>piloter</Key>
+        <Key action="jump">monter</Key>
+        <Key action="inspect">descendre</Key>
+        <Key action="use" isMain>
+          {craneVerb(me.crane)}
+        </Key>
+        <Key action="drop">quitter</Key>
+      </footer>
+    );
+  }
+  // Sur téléphone, les touches sont de vrais boutons : il ne reste ici que les explications.
+  if (isTouch) {
+    const text = phase === 'build' && isSuspended ? 'Mis à pied : tu regardes, et tu râles.' : me.hint;
+    return text ? (
+      <footer className="action-bar">
+        <span className="hint">{text}</span>
+      </footer>
+    ) : null;
   }
   return (
     <footer className="action-bar">
@@ -227,6 +267,7 @@ function ActionBar() {
           )}
           {me.hint && <span className="hint">{me.hint}</span>}
           {me.carrying && <Key action="drop">lâcher</Key>}
+          {me.canPhotograph && !me.usePrompt && !me.carrying && <Key action="photo">photo du jour</Key>}
           {me.canInspect && <Key action="inspect">inspecter ({me.inspectionsLeft})</Key>}
           {me.canSabotage && (
             <Key action="sabotage" isDanger>
@@ -240,12 +281,31 @@ function ActionBar() {
   );
 }
 
+/** Sans clavier, « prêt » a besoin d'un bouton. Il dit aussi combien on en attend. */
+function ReadyButton() {
+  const isTouch = useIsTouch();
+  const phase = useGameStore((state) => state.game.phase);
+  const people = useGameStore((state) => state.game.people);
+  const playerId = useGameStore((state) => state.playerId);
+  if (!isTouch || (phase !== 'lobby' && phase !== 'build')) return null;
+  const humans = people.filter((person) => !person.npc && !person.bot && !person.away);
+  const ready = humans.filter((person) => person.ready).length;
+  const isReady = humans.find((person) => person.id === playerId)?.ready ?? false;
+  return (
+    <button type="button" className="ready-button" aria-pressed={isReady} onClick={() => send({ type: 'ready' })}>
+      {isReady ? 'Prêt ✓' : 'Prêt ?'}
+      {humans.length > 1 && ` ${ready}/${humans.length}`}
+    </button>
+  );
+}
+
 function AbilityCard() {
   const readyIn = useGameStore((state) => state.me.abilityReadyIn);
+  const isCraning = useGameStore((state) => state.me.crane !== null);
   const jobId = useGameStore((state) => state.game.people.find((person) => person.id === state.playerId)?.job);
   const { ability } = useKeyLabels();
   const job = JOBS.find((item) => item.id === jobId);
-  if (!job) return null;
+  if (!job || isCraning) return null;
   return (
     <section className="ability" data-ready={readyIn === 0}>
       <kbd>{readyIn === 0 ? ability : readyIn}</kbd>

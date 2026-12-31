@@ -3,12 +3,21 @@ import {
   BIOMES,
   BLUEPRINTS,
   BRIDGE_SIZES,
+  CAREER_STAT_IDS,
   CHOP,
-  CRANE,
+  DAY_LENGTH,
+  HEADWEAR,
+  MONDAY,
+  PHONE,
+  SEAGULL,
+  SECRETS,
+  THERMOS_SECONDS,
+  DEFAULT_MATCH_SETTINGS,
   DRAWBRIDGE,
   DROWNING,
   EVENTS,
   HIGH_FIVE,
+  IDLE_INTENT,
   JOBS,
   JOB_POWERS,
   MATCH,
@@ -17,30 +26,47 @@ import {
   SABOTAGES,
   SLOW_MOTION,
   SOAP,
+  START_MONEY,
   VEHICLES,
   WALLET,
   WINCH,
   WORK,
   bridgeSizeFor,
   describeJoint,
+  drawMondayRules,
+  emptyCareerStats,
   distance2d,
   getJob,
   getLevel,
+  getMondayRule,
+  getPerk,
   getVehicle,
+  impostorCount,
+  isUnlocked,
+  titleOf,
+  withOption,
 } from '@pont/shared';
 import type {
   BiomeId,
   BlueprintId,
   BridgeSize,
+  Career,
+  CraneFrame,
   EntityInfo,
   EntityTransform,
   FxKind,
   GameState,
+  HeadwearId,
   JobId,
   JobStats,
   Level,
   LogEntry,
   MatchResult,
+  MatchSettings,
+  MondayRuleId,
+  PerkId,
+  Photo,
+  SetupSetting,
   Phase,
   PlayerIntent,
   Pose,
@@ -58,20 +84,26 @@ import type { BotWorld } from './bot';
 import { Bridge } from './bridge';
 import type { JointState } from './bridge';
 import { CampLife } from './camp-life';
+import { Crane } from './crane';
 import { Drawbridge } from './drawbridge';
 import { emptyJobStats } from './job-stats';
 import { sweepRoad } from './convoy-path';
 import { NO_TARGETS, describeMachine, describeUse, findTargets, nearest, nearestBolted, stationNear, targetIdOf } from './interactions';
 import type { Surroundings, UseTarget } from './interactions';
+import type { DayRecord, MatchRecord } from './match-log';
 import { createReport } from './match-report';
 import { NpcCrew } from './npc';
-import { Person } from './person';
-import type { WorkKind } from './person';
+import { SecretObjectives } from './objectives';
+import { NORMAL_FOOTING, Person, emptyStats } from './person';
+import type { Footing, WorkKind } from './person';
+import { Phone } from './phone';
 import type { Piece } from './piece';
 import { Riders } from './riders';
 import { Playground } from './playground';
+import { setBounciness } from './piece';
 import { Piers, buildDecor, buildTerrain } from './scenery';
 import type { DecorBody } from './scenery';
+import { Seagull } from './seagull';
 import { Vehicle } from './vehicle';
 import { Yard } from './yard';
 
@@ -87,11 +119,13 @@ export interface GameEvents {
   /** Métiers des humains au lancement d'une partie, puis ceux des vainqueurs. */
   jobsPicked?(jobs: JobId[]): void;
   jobsWon?(jobs: JobId[]): void;
+  matchEnded?(record: MatchRecord): void;
+  /** Album du jour, vide tant que la journée n'est pas finie. */
+  photosChanged?(photos: Photo[]): void;
+  careerChanged?(playerId: string, career: Career): void;
 }
 
 const BOT_NAMES = ['Gwenaël', 'Maëlle', 'Yann', 'Soizic', 'Erwan', 'Nolwenn', 'Loïc'];
-const PRACTICE_ROLES: readonly PracticeRole[] = ['random', 'impostor', 'builder'];
-const SIZE_CHOICES: readonly SizeChoice[] = ['auto', 'short', 'medium', 'long'];
 const CRANK_SOUND_TICKS = 24;
 
 const WORK_LABELS: Record<WorkKind, string> = {
@@ -120,6 +154,8 @@ const MORNING_NEWS: Record<number, string> = {
   3: 'La crue a emporté une travée. Sans renforts partout, c’est la baignade.',
 };
 
+const GUARDED_NEWS = 'Deux convois sur deux : la mairie a payé un gardien cette nuit, et rallonge la journée.';
+
 type ChanceEvent = 'wind' | 'activists' | 'cancelled';
 
 export class Game {
@@ -127,8 +163,27 @@ export class Game {
   private readonly lastPrivate = new Map<string, string>();
   private world!: RAPIER.World;
   private readonly bots = new Map<string, BotBrain>();
-  /** Qui a bricolé chaque attache en dernier : visible de tous, donc utilisable par les bots pour voter. */
-  private readonly lastWorkers = new Map<string, string>();
+  /** Qui a bricolé chaque attache, du premier au dernier : visible de tous, donc utilisable par les bots pour voter. */
+  private readonly workers = new Map<string, string[]>();
+  /** Première attache serrée par quelqu'un à avoir lâché pendant le test du jour. */
+  private firstBreak: string | null = null;
+  private clue: string | null = null;
+  private settings: MatchSettings = DEFAULT_MATCH_SETTINGS;
+  /** Feuille de route du jour, puis des jours passés, pour le journal des parties. */
+  private days: DayRecord[] = [];
+  private blueprintChoice: BlueprintId | 'random' = 'random';
+  private biomeChoice: BiomeId | 'random' = 'random';
+  private crane: Crane | null = null;
+  private seagull!: Seagull;
+  private phone!: Phone;
+  private objectives!: SecretObjectives;
+  private photos: Photo[] = [];
+  /** Qui a payé un coup bas aujourd'hui, dans l'ordre. */
+  private payments: string[] = [];
+  /** Règles du lundi matin, jour par jour. */
+  private mondayRules: MondayRuleId[][] = [];
+  private footing: Footing = NORMAL_FOOTING;
+  private meetingIn = 0;
   private suspects: string[] = [];
   private readonly claims = new Set<string>();
   private practiceRole: PracticeRole = 'random';
@@ -172,8 +227,8 @@ export class Game {
     blueprint?: BlueprintId,
     private sizeChoice: SizeChoice = 'auto',
   ) {
-    this.biome = this.randomBiome();
-    this.resetMatch(blueprint ?? this.randomBlueprint());
+    if (blueprint) this.blueprintChoice = blueprint;
+    this.prepareMatch();
   }
 
   /** À attendre avant d'instancier une partie. */
@@ -195,6 +250,11 @@ export class Game {
       size: this.level.size,
       sizeChoice: this.sizeChoice,
       practiceRole: this.practiceRole,
+      settings: this.settings,
+      blueprintChoice: this.blueprintChoice,
+      biomeChoice: this.biomeChoice,
+      mondayRules: this.rulesToday,
+      isPhoneRinging: this.phone.isRinging,
       day: this.day,
       convoys: this.convoys,
       jobStats: this.jobStats,
@@ -214,6 +274,7 @@ export class Game {
       plansHidden: this.plansHiddenSeconds > 0,
       voted: [...this.votes.keys()],
       debrief: this.debrief,
+      clue: this.clue,
       result: this.result,
     };
   }
@@ -222,7 +283,7 @@ export class Game {
     return [...this.allEntities()].map(({ info }) => info);
   }
 
-  get frame(): { transforms: EntityTransform[]; poses: Record<string, Pose>; looks: Record<string, [number, number]>; timeLeft: number | null; stress: number[]; wind: number; piers: number[]; lift: number; crane: number; duel: number | null; cannonPower: number | null } {
+  get frame(): { transforms: EntityTransform[]; poses: Record<string, Pose>; looks: Record<string, [number, number]>; timeLeft: number | null; stress: number[]; wind: number; piers: number[]; lift: number; crane: CraneFrame | null; duel: number | null; cannonPower: number | null } {
     return {
       transforms: [...this.allEntities()].map(({ info, body, yaw }) => {
         const p = body.translation();
@@ -241,7 +302,7 @@ export class Game {
       wind: round(this.wind),
       piers: this.piers.progress.map(round),
       lift: round(this.drawbridge?.lift ?? 0),
-      crane: round(this.yard.craneProgress),
+      crane: this.crane?.frame.map(round) as CraneFrame | undefined ?? null,
       duel: this.campLife.duel === null ? null : round(this.campLife.duel),
       cannonPower: this.campLife.cannonPower === null ? null : round(this.campLife.cannonPower),
     };
@@ -250,7 +311,7 @@ export class Game {
   // --- Commandes des joueurs ---------------------------------------------------
 
   /** Retourne false si la partie est pleine. */
-  addPlayer(id: string, name: string, isBot = false): boolean {
+  addPlayer(id: string, name: string, isBot = false, career: Career = { stats: emptyCareerStats(), hat: 'job' }): boolean {
     // Un humain passe toujours avant un bot.
     if (this.players.size >= NETWORK.maxPlayers && !isBot && this.phase === 'lobby') this.removeBot();
     if (this.players.size >= NETWORK.maxPlayers) return false;
@@ -264,12 +325,16 @@ export class Game {
         job: JOBS[slot % JOBS.length]?.id ?? 'foreman',
         npc: false,
         bot: isBot,
+        away: false,
         ready: false,
         suspended: false,
         held: null,
+        hat: career.hat,
+        title: isBot ? '' : titleOf(career.stats),
       },
       slot,
     );
+    person.career = career;
     person.inspectionsLeft = inspectionsFor(person);
     person.isInLobby = this.phase === 'lobby';
     person.spawn(this.world);
@@ -284,6 +349,7 @@ export class Game {
     const person = this.players.get(id);
     if (!person) return;
     this.dropPiece(person);
+    this.crane?.leave(person);
     this.campLife.release(person);
     this.world.removeRigidBody(person.body);
     this.players.delete(id);
@@ -295,10 +361,23 @@ export class Game {
     if (!person.info.bot && this.humans.length === 0) {
       for (const botId of [...this.bots.keys()]) this.players.delete(botId);
       this.bots.clear();
-      this.biome = this.randomBiome();
-      this.resetMatch(this.randomBlueprint());
+      this.settings = DEFAULT_MATCH_SETTINGS;
+      this.blueprintChoice = this.biomeChoice = 'random';
+      this.sizeChoice = 'auto';
+      this.prepareMatch();
     }
     this.fitBridgeToCrew();
+    this.publishAll();
+  }
+
+  /** Connexion perdue ou retrouvée. L'absent reste planté là, et personne ne l'attend pour commencer. */
+  setAway(id: string, isAway: boolean): void {
+    const person = this.players.get(id);
+    if (!person) return;
+    person.info.away = isAway;
+    person.intent = IDLE_INTENT;
+    this.lastPrivate.delete(id);
+    if (isAway) this.startIfReady();
     this.publishAll();
   }
 
@@ -312,18 +391,21 @@ export class Game {
     const person = this.players.get(id);
     if (!person) return;
     if (this.phase === 'result') {
-      this.biome = this.randomBiome();
-      this.resetMatch(this.randomBlueprint());
+      this.prepareMatch();
       this.publishAll();
       return;
     }
     if (this.phase !== 'lobby' && this.phase !== 'build') return;
     person.info.ready = !person.info.ready;
-    if (this.humans.every((other) => other.info.ready)) {
-      if (this.phase === 'lobby') this.startMatch();
-      else this.startTest();
-    }
+    this.startIfReady();
     this.publishState();
+  }
+
+  private startIfReady(): void {
+    const present = this.humans.filter((person) => !person.info.away);
+    if (present.length === 0 || !present.every((person) => person.info.ready)) return;
+    if (this.phase === 'lobby') this.startMatch();
+    else if (this.phase === 'build') this.startTest();
   }
 
   // --- Réglages du salon -------------------------------------------------------
@@ -348,26 +430,40 @@ export class Game {
     if (last && this.phase === 'lobby') this.removePlayer(last);
   }
 
-  nextBlueprint(): void {
+  /** Un réglage du menu de partie. Les choix ont déjà été validés par le protocole. */
+  setup(setting: SetupSetting, choice: string): void {
     if (this.phase !== 'lobby') return;
-    const index = BLUEPRINTS.findIndex((item) => item.id === this.level.blueprint.id);
-    this.resetMatch(BLUEPRINTS[(index + 1) % BLUEPRINTS.length]?.id ?? 'steel');
+    switch (setting) {
+      case 'blueprint':
+        this.blueprintChoice = choice as typeof this.blueprintChoice;
+        this.changeLevel(this.blueprintChoice === 'random' ? this.randomBlueprint() : this.blueprintChoice);
+        break;
+      case 'biome':
+        this.biomeChoice = choice as typeof this.biomeChoice;
+        this.biome = this.biomeChoice === 'random' ? this.randomBiome() : this.biomeChoice;
+        break;
+      case 'size':
+        this.sizeChoice = choice as SizeChoice;
+        this.fitBridgeToCrew();
+        break;
+      case 'practiceRole':
+        // Choisir son camp gâcherait une vraie partie : réservé à l'humain seul avec des bots.
+        if (this.humans.length === 1) this.practiceRole = choice as PracticeRole;
+        break;
+      default:
+        this.settings = withOption(this.settings, setting, choice);
+    }
     this.publishAll();
   }
 
-  nextBiome(): void {
-    if (this.phase !== 'lobby') return;
-    const index = BIOMES.findIndex((item) => item.id === this.biome);
-    this.biome = BIOMES[(index + 1) % BIOMES.length]?.id ?? 'meadow';
+  setHat(id: string, hat: HeadwearId): void {
+    const person = this.players.get(id);
+    const spec = HEADWEAR.find((item) => item.id === hat);
+    if (!person || !spec || !isUnlocked(spec, person.career.stats)) return;
+    person.info.hat = hat;
+    person.career = { ...person.career, hat };
+    this.events.careerChanged?.(id, person.career);
     this.publishState();
-  }
-
-  nextSize(): void {
-    if (this.phase !== 'lobby') return;
-    const index = SIZE_CHOICES.indexOf(this.sizeChoice);
-    this.sizeChoice = SIZE_CHOICES[(index + 1) % SIZE_CHOICES.length] ?? 'auto';
-    this.fitBridgeToCrew();
-    this.publishAll();
   }
 
   private get wantedSize(): BridgeSize {
@@ -376,7 +472,11 @@ export class Game {
 
   /** Allonge ou raccourcit le pont quand l'équipe change. La berge du camp ne bouge pas : chacun y reste où il est. */
   private fitBridgeToCrew(): void {
-    if (this.phase !== 'lobby' || this.level.size === this.wantedSize) return;
+    if (this.phase === 'lobby' && this.level.size !== this.wantedSize) this.changeLevel(this.level.blueprint.id);
+  }
+
+  /** Reconstruit le chantier sans renvoyer personne à son point de départ. */
+  private changeLevel(blueprint: BlueprintId): void {
     const { goals } = this;
     const { track, record } = this.campLife;
     const before = [...this.players.values()].map((person) => ({
@@ -384,7 +484,7 @@ export class Game {
       position: { ...person.position },
       ready: person.info.ready,
     }));
-    this.resetMatch(this.level.blueprint.id);
+    this.resetMatch(blueprint);
     this.goals = goals;
     this.campLife.track = track;
     this.campLife.record = record;
@@ -394,12 +494,56 @@ export class Game {
     }
   }
 
-  /** Choisir son camp gâcherait une vraie partie : réservé à l'humain seul avec des bots. */
-  nextPracticeRole(): void {
-    if (this.phase !== 'lobby' || this.humans.length !== 1) return;
-    const index = PRACTICE_ROLES.indexOf(this.practiceRole);
-    this.practiceRole = PRACTICE_ROLES[(index + 1) % PRACTICE_ROLES.length] ?? 'random';
-    this.publishState();
+  // --- Primes, photos, coups bas offerts -------------------------------------------
+
+  choosePerk(id: string, perk: PerkId): void {
+    const person = this.players.get(id);
+    if (!person || !this.objectives.takePerk(person, perk)) return;
+    person.perks.push(perk);
+    if (perk === 'insurance') person.hasInsurance = true;
+    else if (perk === 'bribe') person.voteWeight = 2;
+    else if (perk === 'letter') {
+      const { length } = this.payments;
+      this.events.notice(id, length === 0 ? 'La lettre dit : « Rien de louche aujourd’hui. » Signé : un ami.' : `La lettre dit : « ${length} coup${length > 1 ? 's' : ''} bas payé${length > 1 ? 's' : ''} aujourd’hui. » Signé : un ami.`);
+    } else if (this.phase === 'build') this.applyDailyPerk(person, perk);
+    else {
+      person.morningPerks.push(perk);
+      this.events.notice(id, `${getPerk(perk).name} : ce sera pour demain matin.`);
+    }
+  }
+
+  /** Primes qui n'ont de sens que sur le chantier. */
+  private applyDailyPerk(person: Person, perk: PerkId): void {
+    if (perk === 'thermos') person.boostSeconds = Math.max(person.boostSeconds, THERMOS_SECONDS);
+    if (perk === 'keys') person.inspectionsLeft += 2;
+  }
+
+  /** Une photo par jour et par personne, dévoilée au vote. */
+  takePhoto(id: string, image: string): void {
+    const person = this.players.get(id);
+    if (!person || !this.canPhotograph(person)) return;
+    person.hasPhotographed = true;
+    const seconds = Math.max(0, Math.ceil(this.timeLeft ?? 0));
+    const caption = this.phase === 'test' ? 'pendant le test' : `à ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} de la fin`;
+    this.photos.push({ by: person.info.name, caption, image });
+    this.events.fx('flash', person.position);
+    this.events.notice(id, 'Clic ! Tout le monde verra ta photo ce soir.');
+  }
+
+  private canPhotograph(person: Person): boolean {
+    return (this.phase === 'build' || this.phase === 'test') && !person.hasPhotographed && !person.info.suspended;
+  }
+
+  /** Lundi matin, « tous suspects » : un coup bas gratuit, même pour les saints. */
+  private useGift(person: Person): void {
+    const { gift, info } = person;
+    if (!gift) return;
+    const spec = SABOTAGES.find((item) => item.id === gift);
+    if (!spec) return;
+    person.gift = null;
+    this.payments.push(info.id);
+    this.record('sabotage', `${info.name} a utilisé son coup bas offert : ${spec.name}.`);
+    this.applyInstantSabotage(person, gift);
   }
 
   buySabotage(id: string, sabotageId: SabotageId): void {
@@ -424,6 +568,8 @@ export class Game {
       return;
     }
     person.money -= spec.cost;
+    this.today?.sabotages.push(spec.id);
+    this.payments.push(person.info.id);
     this.record('sabotage', `${person.info.name} a payé : ${spec.name}.`);
     this.applyInstantSabotage(person, spec.id);
   }
@@ -466,6 +612,7 @@ export class Game {
     if (this.npcs.update(this.bridge)) this.publishAll();
     const people = this.everyone();
     for (const bot of this.bots.values()) bot.update();
+    if (this.phase === 'build') this.updateSite([...this.players.values()]);
     for (const person of this.players.values()) {
       person.abilityCooldown = Math.max(0, person.abilityCooldown - DT);
       if (person.justPressed('ability')) this.useAbility(person);
@@ -481,7 +628,7 @@ export class Game {
     this.updateSwimmers();
     for (const person of people) {
       if (person.hasFallen()) this.fallInWater(person);
-      person.move(this.world, this.wind);
+      person.move(this.world, this.wind, this.footing);
     }
     for (const person of this.players.values()) {
       // Le premier des deux porteurs place la pièce pour les deux.
@@ -520,7 +667,44 @@ export class Game {
     else if (this.phase === 'vote') this.endVote();
   }
 
+  /** Ce qui vit sa vie pendant le chantier : grue, mouette, téléphone, objectifs, réunions. */
+  private updateSite(people: Person[]): void {
+    if (this.crane) {
+      const isGuided = people.some((person) => person.work?.kind === 'crank' && person.work.targetId === 'hook');
+      this.crane.update(isGuided, people);
+    }
+    this.seagull.update(people);
+    this.phone.update();
+    this.objectives.update(people, this.bridge);
+    if (!this.hasRule('meeting')) return;
+    this.meetingIn -= DT;
+    if (this.meetingIn <= 0) this.gatherEveryone(people);
+  }
+
+  /** Réunion surprise : tout le monde au même endroit, tout de suite, sans explication. */
+  private gatherEveryone(people: readonly Person[]): void {
+    this.meetingIn = MONDAY.meetingSeconds;
+    const center = { x: -20 - this.random() * 8, z: (this.random() - 0.5) * 3 };
+    people.forEach((person, i) => {
+      this.crane?.leave(person);
+      person.swimSeconds = 0;
+      person.work = null;
+      const angle = (i / people.length) * Math.PI * 2;
+      person.body.setTranslation({ x: center.x + Math.cos(angle) * 1.5, y: 1.2, z: center.z + Math.sin(angle) * 1.5 }, true);
+      person.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    });
+    this.events.fx('teleport', { ...center, y: 1 });
+    this.events.announce('Réunion !', 'Ça aurait pu être un mail.');
+  }
+
   private act(person: Person): void {
+    if (person.stance === 'crane') {
+      person.work = null;
+      if (person.justPressed('drop')) this.crane?.leave(person);
+      else if (person.justPressed('use')) this.crane?.toggleHook([...this.players.values()]);
+      return;
+    }
+    if (person.gift && person.justPressed('sabotage')) this.useGift(person);
     if (person.intent.drop) this.dropPiece(person);
     const targets = findTargets(person, this.surroundings);
     if (person.justPressed('use') && !person.mustRelease && targets.use && this.useInstantly(person, targets.use)) {
@@ -536,8 +720,7 @@ export class Game {
     else if (person.intent.use && use?.type === 'machine') {
       const { id, kind } = use.station;
       if (person.work?.targetId !== id) {
-        const duration = kind === 'winch' ? WINCH.seconds : CRANE.seconds;
-        person.work = { kind: 'crank', targetId: id, needsPartner: true, elapsed: 0, duration };
+        person.work = { kind: 'crank', targetId: id, needsPartner: kind === 'winch', elapsed: 0, duration: WINCH.seconds };
       }
     } else if (person.intent.use && use?.type === 'rescue') this.rescue(person, use.id, use.swimmer);
     else if (person.intent.use && use?.type === 'chop') this.chop(person, use.index);
@@ -568,6 +751,14 @@ export class Game {
       }
       case 'pickup':
         this.pickUp(person, target.piece);
+        return true;
+      case 'crane':
+        this.crane?.board(person);
+        return true;
+      case 'phone':
+        this.phone.answer(person, { bridge: this.bridge, people: [...this.players.values()], payments: this.payments, random: this.random });
+        this.events.announce('Allô ?', `${person.info.name} a décroché. Demandez-lui ce qu’on lui a dit.`);
+        this.record('info', `${person.info.name} a répondu au téléphone.`);
         return true;
       case 'help':
         person.piece = target.carrier.piece;
@@ -648,6 +839,7 @@ export class Game {
   private celebrate(person: Person): void {
     if (!person.emote()) return;
     this.events.fx('party', person.position);
+    this.objectives.emoted(person, [...this.players.values()], this.level.gorge.left);
     const partner = nearest(
       [...this.players.values()].filter((other) => other !== person && other.isEmoting && other.highFiveCooldown === 0),
       (other) => distance2d(other.position, person.position),
@@ -714,11 +906,12 @@ export class Game {
 
   private finishBolt(person: Person, joint: JointState, isSabotage: boolean): void {
     this.events.fx('bolted', joint.def.position);
-    this.lastWorkers.set(joint.def.id, person.info.id);
+    this.workers.set(joint.def.id, [...(this.workers.get(joint.def.id) ?? []), person.info.id]);
     const place = describeJoint(joint.def);
     if (!isSabotage) {
       this.useMortar(person);
       this.bridge.bolt(joint);
+      this.objectives.fixed(person);
       this.reward(person, 'bolted');
       this.publishState();
       return;
@@ -726,6 +919,8 @@ export class Game {
     const spec = SABOTAGES.find((item) => item.id === person.tool);
     if (!spec) return;
     person.money -= spec.cost;
+    this.today?.sabotages.push(spec.id);
+    this.payments.push(person.info.id);
     if (spec.id === 'loosen') {
       joint.look = 'loose';
       this.events.fx('unbolted', joint.def.position);
@@ -787,9 +982,17 @@ export class Game {
 
   private fallInWater(person: Person): void {
     this.events.fx('splash', person.position);
+    if (this.today && !person.info.npc && this.phase !== 'lobby') this.today.falls++;
     this.dropPiece(person);
+    const { shovedBy } = person;
+    if (shovedBy && this.phase !== 'lobby') this.objectives.dunked(shovedBy.person);
     // Au camp et pour les PNJ, une chute n'est qu'une blague.
     if (person.info.npc || this.phase === 'lobby') person.respawn();
+    else if (person.hasInsurance) {
+      person.hasInsurance = false;
+      person.respawn();
+      this.events.notice(person.info.id, 'L’assurance a payé. Ta prime, elle, est partie avec.');
+    }
     else person.startSwimming(this.drowningSeconds(person));
   }
 
@@ -813,9 +1016,9 @@ export class Game {
     return [...this.players.values()].filter((person) => !person.info.bot);
   }
 
-  /** Deux personnes pour les gros travaux, sauf s'il ne reste qu'un ouvrier valide. */
+  /** Deux personnes pour les gros travaux, sauf s'il ne reste qu'un ouvrier valide. Un déconnecté ne tourne rien. */
   private get requiredCrew(): number {
-    const able = [...this.players.values()].filter((person) => !person.info.suspended).length;
+    const able = [...this.players.values()].filter((person) => !person.info.suspended && !person.info.away).length;
     return Math.max(1, Math.min(WINCH.crew, able));
   }
 
@@ -823,12 +1026,10 @@ export class Game {
     return [...this.players.values()].filter((person) => person.work?.targetId === targetId).length;
   }
 
-  /** Treuils, grue et cabestans : même geste, à deux, chacun à son poste. */
+  /** Treuils et cabestans : même geste, à deux, chacun à son poste ou serrés au même. */
   private runMachines(): void {
-    const crew = [...this.players.values()].filter((person) => person.work?.kind === 'crank');
-    // Deux personnes sur la même manivelle ne comptent que pour une.
-    const posts = new Set(crew.map((person) => person.work?.targetId)).size;
-    const hasFullCrew = posts >= this.requiredCrew;
+    const crew = [...this.players.values()].filter((person) => person.work?.kind === 'crank' && person.work.targetId !== 'hook');
+    const hasFullCrew = crew.length >= this.requiredCrew;
     for (const person of crew) if (person.work) person.work.needsPartner = !hasFullCrew;
     if (hasFullCrew && this.tick % CRANK_SOUND_TICKS === 0) {
       for (const person of crew) this.events.fx('crank', person.position);
@@ -838,14 +1039,6 @@ export class Game {
       return;
     }
     if (this.piers.pending !== null) this.raisePier(this.piers.pending, hasFullCrew, crew);
-    else if (this.yard.hoist(hasFullCrew, crew[0]?.position ?? null)) {
-      for (const person of crew) {
-        person.work = null;
-        person.mustRelease = true;
-        this.reward(person, 'placed');
-      }
-      this.publishAll();
-    }
   }
 
   private raisePier(index: number, hasFullCrew: boolean, crew: readonly Person[]): void {
@@ -913,6 +1106,7 @@ export class Game {
           return false;
         }
         this.dropPiece(target);
+        target.shovedBy = { person, seconds: SECRETS.blameSeconds };
         target.launch({ x: facing.x * JOB_POWERS.leapSpeed, y: JOB_POWERS.leapLift, z: facing.z * JOB_POWERS.leapSpeed }, 0.9);
         this.events.notice(target.info.id, `${person.info.name} t’a lancé. C’était pour ton bien.`);
         this.events.fx('throw', position);
@@ -992,6 +1186,7 @@ export class Game {
       const speed = other.info.job === 'bouncer' ? null : push(other.position);
       if (!speed) continue;
       this.dropPiece(other);
+      other.shovedBy = { person, seconds: SECRETS.blameSeconds };
       other.launch({ ...speed, y: 4 }, 0.7);
     }
     const loose = [...this.bridge.pieces].filter((piece) => piece.mode === 'loose').map((piece) => piece.body);
@@ -1036,6 +1231,7 @@ export class Game {
     const obstacles = this.decor.map((item) => item.body);
     for (const impact of sweepRoad(this.vehicle, this.vehicleSpec, obstacles, this.everyone())) this.events.fx('crash', impact);
     for (const joint of this.bridge.detonate(this.vehicle.body)) {
+      this.firstBreak ??= joint.def.id;
       this.events.fx('explosion', joint.def.position);
       this.record('break', `BOUM : ${describeJoint(joint.def)}.`);
       this.startSlowMotion();
@@ -1045,7 +1241,9 @@ export class Game {
     this.stress = stress;
     for (const joint of broken) {
       const cause = joint.shoddy ? 'fixation foireuse' : joint.rustLevel > 0 ? 'rouille' : null;
-      const worker = this.lastWorkers.get(joint.def.id);
+      if (this.workers.has(joint.def.id)) this.firstBreak ??= joint.def.id;
+      if (this.today) this.today.brokenJoints++;
+      const worker = this.workers.get(joint.def.id)?.at(-1);
       if (worker && this.players.has(worker)) this.suspects.push(worker);
       this.record('break', `Rupture : ${describeJoint(joint.def)}${cause ? ` (${cause})` : ''}.`);
       this.events.fx('snap', joint.def.position);
@@ -1118,7 +1316,8 @@ export class Game {
     this.resetMatch(this.level.blueprint.id);
     this.events.jobsPicked?.(this.humans.map((person) => person.info.job));
     const candidates = [...this.players.values()];
-    let count = MATCH.impostors(candidates.length);
+    let count = impostorCount(this.settings.impostors, candidates.length);
+    const money = START_MONEY[this.settings.wallet];
     for (const person of candidates) person.money = 0;
     const [human] = this.humans;
     if (human && this.humans.length === 1 && this.practiceRole !== 'random') {
@@ -1126,7 +1325,7 @@ export class Game {
       candidates.splice(candidates.indexOf(human), 1);
       if (this.practiceRole === 'impostor' && count > 0) {
         human.isImpostor = true;
-        human.money = WALLET.start;
+        human.money = money;
         count--;
       }
     }
@@ -1134,7 +1333,7 @@ export class Game {
       const [impostor] = candidates.splice(Math.floor(this.random() * candidates.length), 1);
       if (!impostor) break;
       impostor.isImpostor = true;
-      impostor.money = WALLET.start;
+      impostor.money = money;
     }
     for (const person of this.players.values()) {
       person.isInLobby = false;
@@ -1147,11 +1346,18 @@ export class Game {
   private startDay(day: number): void {
     this.day = day;
     this.phase = 'build';
+    this.payments = [];
+    this.photos = [];
+    this.events.photosChanged?.([]);
+    if (this.settings.mode === 'monday') this.mondayRules.push(drawMondayRules(day === MATCH.days ? 2 : 1, this.mondayRules.flat(), this.random));
+    this.applyMondayRules();
     this.verdict = null;
     this.stress = [];
     this.debrief = null;
     this.isClockMoved = false;
     this.suspects = [];
+    this.firstBreak = null;
+    this.clue = null;
     this.claims.clear();
     for (const person of this.players.values()) this.riders?.dismount(person, 1);
     this.riders = null;
@@ -1166,35 +1372,51 @@ export class Game {
       person.info.ready = false;
       person.celebrating = false;
       person.inspectionsLeft = inspectionsFor(person);
+      person.hasPhotographed = false;
+      for (const perk of person.morningPerks.splice(0)) this.applyDailyPerk(person, perk);
+      person.gift = this.hasRule('suspects') ? this.drawGift() : null;
     }
     const { spans } = BRIDGE_SIZES[this.level.size];
     const planBonus = ((this.level.blueprint.extraSeconds * spans) / 3) * (day === 1 ? 1 : 0.5);
-    const bonus = (this.crossings.at(-1) ? MATCH.successBonusSeconds : 0) + planBonus;
-    const duration = MATCH.buildSeconds(this.players.size, day, spans) + bonus;
+    const isFlawless = this.isContested && day === MATCH.days && this.crossings.every(Boolean);
+    const bonus = (this.crossings.at(-1) ? MATCH.successBonusSeconds : 0) + (isFlawless ? MATCH.flawlessBonusSeconds : 0) + planBonus;
+    const duration = (MATCH.buildSeconds(this.players.size, day, spans) + bonus) * DAY_LENGTH[this.settings.dayLength];
     this.timeLeft = duration;
     const events: ChanceEvent[] = ['wind', 'activists', 'cancelled'];
     const kind = events[Math.floor(this.random() * events.length)];
     // Rien le premier jour : on laisse découvrir le chantier avant de le pourrir.
+    const between = (from: number, to: number): number => duration * (from + this.random() * (to - from));
+    this.phone.schedule(this.players.size > 1 ? between(PHONE.earliest, PHONE.latest) : null);
+    this.seagull.schedule(this.random() < SEAGULL.chancePerDay ? between(SEAGULL.earliest, SEAGULL.latest) : null);
+    this.objectives.startDay(day, [...this.players.values()], day < MATCH.days && this.hasVote());
     this.chanceEvent = day > 1 && kind ? { kind, atTimeLeft: duration * (0.4 + this.random() * 0.3) } : null;
 
-    const damage = MATCH.nightDamage[day - 1];
+    const damage = isFlawless ? MATCH.guardedNight : MATCH.nightDamage[day - 1];
     if (damage) this.bridge.sufferNight(damage, this.random);
     const touched = this.bridge.startDay(day > 1 ? MATCH.naturalDefects : 0, this.random);
     for (const joint of touched) this.record('nature', `La pluie a rouillé : ${describeJoint(joint.def)}.`);
-    const { name, tons, quirk } = this.vehicleSpec;
+    const { id: convoy, name, tons, quirk } = this.vehicleSpec;
+    this.days.push({ day, convoy, hasCrossed: false, secondsLeft: 0, sabotages: [], falls: 0, brokenJoints: 0, votes: null });
     this.yard.startDay();
-    const morning = day === 1 ? `${this.level.blueprint.steps.join('. ')}.` : (MORNING_NEWS[day] ?? '');
-    this.events.announce(`Jour ${day} : ${name}`, `${tons} tonnes. ${quirk} ${morning}`);
+    const morning = day === 1 ? `${this.level.blueprint.steps.join('. ')}.` : isFlawless ? GUARDED_NEWS : (MORNING_NEWS[day] ?? '');
+    const [rule] = this.rulesToday;
+    if (rule) this.events.announce(`Jour ${day} : ${this.rulesToday.map((id) => getMondayRule(id).name).join(' + ')}`, `${name}, ${tons} tonnes. ${this.rulesToday.map((id) => getMondayRule(id).description).join(' ')}`);
+    else this.events.announce(`Jour ${day} : ${name}`, `${tons} tonnes. ${quirk} ${morning}`);
     this.publishAll();
   }
 
   private startTest(): void {
     this.phase = 'test';
+    if (this.today) this.today.secondsLeft = Math.max(0, Math.round(this.timeLeft ?? 0));
     this.timeLeft = null;
     this.windSeconds = 0;
     this.plansHiddenSeconds = 0;
     this.chanceEvent = null;
     this.npcs.clear();
+    this.crane?.shutDown();
+    this.seagull.clear();
+    this.phone.hangUp();
+    this.objectives.endWork([...this.players.values()]);
     for (const person of this.players.values()) {
       this.dropPiece(person);
       person.work = null;
@@ -1229,23 +1451,133 @@ export class Game {
   }
 
   private endTest(success: boolean): void {
+    if (success) this.objectives.crossed([...this.players.values()].filter((person) => person.seat !== null));
+    this.events.photosChanged?.(this.photos);
     this.crossings = [...this.crossings, success];
     this.record('info', this.verdictText(success));
     this.slowSeconds = 0;
-    if (this.day >= MATCH.days) {
-      this.phase = 'result';
-      this.timeLeft = null;
-      const people = [...this.players.values()];
-      this.result = createReport(people, people.some((person) => person.isImpostor), success, this.log);
-      const winners = this.humans.filter((person) => person.isImpostor !== success);
-      this.events.jobsWon?.(winners.map((person) => person.info.job));
-    } else {
+    if (this.today) this.today.hasCrossed = success;
+    const isShutDown = this.isContested && this.day < MATCH.days && this.sunkCount >= MATCH.sunkLimit;
+    if (this.day >= MATCH.days || isShutDown) this.endMatch(success, isShutDown);
+    else {
+      if (!success && this.isContested) this.rewardSinking();
       this.phase = 'vote';
       this.votes.clear();
       this.timeLeft = this.hasVote() ? MATCH.voteSeconds : MATCH.debriefSeconds;
       this.debrief = this.verdictText(success);
     }
     this.publishState();
+  }
+
+  private endMatch(success: boolean, isShutDown: boolean): void {
+    this.phase = 'result';
+    this.timeLeft = null;
+    const people = [...this.players.values()];
+    this.result = createReport(people, { success, isShutDown, secrets: this.objectives.achieved }, this.log);
+    this.updateCareers(success);
+    const { humans } = this;
+    this.events.jobsWon?.(humans.filter((person) => person.isImpostor !== success).map((person) => person.info.job));
+    this.events.matchEnded?.({
+      humans: humans.length,
+      bots: this.bots.size,
+      impostors: people.filter((person) => person.isImpostor).length,
+      blueprint: this.level.blueprint.id,
+      biome: this.biome,
+      size: this.level.size,
+      settings: this.settings,
+      winner: this.result.winner,
+      mondayRules: this.mondayRules,
+      days: this.days,
+    });
+  }
+
+  /** Ajoute la partie au CV de chaque humain, et annonce les chapeaux gagnés. */
+  private updateCareers(success: boolean): void {
+    const crossed = this.crossings.filter(Boolean).length;
+    for (const person of this.humans) {
+      const before = person.career.stats;
+      const { placed, bolted, falls, rides, rescues, gulls, secrets, votesRight, votesWrong } = person.stats;
+      const hasWon = person.isImpostor !== success;
+      const hasBetrayed = person.isImpostor && hasWon;
+      const gains = {
+        ...emptyCareerStats(),
+        ...{ placed, bolted, falls, rides, rescues, gulls, secrets, votesRight, votesWrong },
+        matches: 1,
+        wins: Number(hasWon),
+        convoysCrossed: crossed,
+        convoysSunk: this.crossings.length - crossed,
+        betrayals: Number(person.isImpostor),
+        betrayalsWon: Number(hasBetrayed),
+        perfectBetrayals: Number(hasBetrayed && !person.wasSuspended),
+        mondays: Number(hasWon && this.settings.mode === 'monday'),
+      };
+      const stats = { ...before };
+      for (const id of CAREER_STAT_IDS) stats[id] += gains[id];
+      person.career = { ...person.career, stats };
+      person.info.title = titleOf(stats);
+      this.events.careerChanged?.(person.info.id, person.career);
+      for (const spec of HEADWEAR) {
+        if (isUnlocked(spec, stats) && !isUnlocked(spec, before)) this.events.notice(person.info.id, `Chapeau débloqué : ${spec.name}. Il t’attend au camp.`);
+      }
+    }
+  }
+
+  private get rulesToday(): MondayRuleId[] {
+    return this.mondayRules[this.day - 1] ?? [];
+  }
+
+  private hasRule(id: MondayRuleId): boolean {
+    return this.phase !== 'lobby' && this.rulesToday.includes(id);
+  }
+
+  private applyMondayRules(): void {
+    const has = (id: MondayRuleId): boolean => this.rulesToday.includes(id);
+    this.footing = { grip: has('ice') ? MONDAY.grip : 1, isBouncy: has('bouncy'), carry: has('giant') ? MONDAY.giantCarry : 1 };
+    this.world.gravity = { x: 0, y: PHYSICS.gravity * (has('moon') ? MONDAY.gravity : 1), z: 0 };
+    this.meetingIn = MONDAY.meetingSeconds;
+    if (this.settings.mode !== 'monday') return;
+    this.bridge.isBouncy = has('bouncy');
+    for (const { body } of this.decor) setBounciness(body.collider(0), has('bouncy'));
+  }
+
+  private drawGift(): SabotageId {
+    const instant = SABOTAGES.filter((spec) => spec.mode === 'instant');
+    return instant[Math.floor(this.random() * instant.length)]?.id ?? 'soap';
+  }
+
+  private get today(): DayRecord | undefined {
+    return this.days.at(-1);
+  }
+
+  private get sunkCount(): number {
+    return this.crossings.filter((hasCrossed) => !hasCrossed).length;
+  }
+
+  /** Chaque convoi pèse sur la suite. Sans traître en face, la règle punirait juste des débutants. */
+  private get isContested(): boolean {
+    return this.settings.rule === 'every' && [...this.players.values()].some((person) => person.isImpostor);
+  }
+
+  /** Un convoi à l'eau paie l'imposteur, mais laisse une trace : attaquer tôt doit rester un pari. */
+  private rewardSinking(): void {
+    for (const person of this.players.values()) {
+      if (!person.isImpostor) continue;
+      person.money = Math.min(WALLET.max, person.money + MATCH.sunkPrize);
+      this.events.notice(person.info.id, `Beau plongeon. Ton commanditaire ajoute ${MATCH.sunkPrize} 💰.`);
+    }
+    this.clue = this.investigate();
+  }
+
+  /** Deux noms pour la première fixation qui a lâché. L'un des deux au moins y a touché. */
+  private investigate(): string {
+    const workers = [...new Set(this.firstBreak ? (this.workers.get(this.firstBreak) ?? []) : [])].filter((id) => this.players.has(id));
+    const last = workers.at(-1);
+    if (!last) return 'Le pont est tombé là où personne n’avait rien fixé. Il n’était tout simplement pas fini.';
+    const others = workers.length > 1 ? workers.slice(0, -1) : [...this.players.keys()].filter((id) => id !== last);
+    const other = others[Math.floor(this.random() * others.length)];
+    const names = [last, other].flatMap((id) => (id ? (this.players.get(id)?.info.name ?? []) : []));
+    // Toujours dans le même ordre, sinon le premier cité serait le coupable.
+    return `La première fixation à lâcher est passée entre les mains de ${names.sort((a, b) => a.localeCompare(b)).join(' ou de ')}.`;
   }
 
   private endVote(): void {
@@ -1260,12 +1592,30 @@ export class Game {
     const tally = new Map<string | null, number>();
     for (const id of this.players.keys()) {
       const choice = this.votes.get(id) ?? null;
-      tally.set(choice, (tally.get(choice) ?? 0) + 1);
+      tally.set(choice, (tally.get(choice) ?? 0) + (this.players.get(id)?.voteWeight ?? 1));
+    }
+    for (const [id, choice] of this.votes) {
+      const [voter, accused] = [this.players.get(id), choice === null ? undefined : this.players.get(choice)];
+      if (!voter) continue;
+      voter.voteWeight = 1;
+      if (!accused || accused === voter) continue;
+      voter.stats[accused.isImpostor ? 'votesRight' : 'votesWrong']++;
+      this.objectives.accused(accused);
     }
     const [first, second] = [...tally].sort((a, b) => b[1] - a[1]);
+    if (this.today) {
+      const count = (isWanted: (person: Person | null) => boolean): number =>
+        [...tally].reduce((sum, [id, votes]) => sum + (isWanted(id === null ? null : (this.players.get(id) ?? null)) ? votes : 0), 0);
+      this.today.votes = {
+        right: count((person) => person?.isImpostor === true),
+        wrong: count((person) => person?.isImpostor === false),
+        blank: count((person) => person === null),
+      };
+    }
     const target = first && first[0] !== null && first[1] > (second?.[1] ?? 0) ? this.players.get(first[0]) : null;
     if (!target) return;
     target.info.suspended = true;
+    target.wasSuspended = true;
     this.record('info', `${target.info.name} a été mis à pied par ses collègues.`);
     this.events.notice(target.info.id, 'Tu es mis à pied aujourd’hui. Tu peux regarder, et râler.');
   }
@@ -1295,7 +1645,13 @@ export class Game {
 
   private verdictText(success: boolean): string {
     const { name } = this.vehicleSpec;
-    return success ? `${name} est arrivé entier.` : `${name} n’est jamais arrivé.`;
+    return success ? `${name} a traversé en un seul morceau.` : `${name} n’a jamais atteint l’autre rive.`;
+  }
+
+  /** Partie suivante : ce qui a été laissé au hasard est retiré au sort, le reste ne bouge pas. */
+  private prepareMatch(): void {
+    this.biome = this.biomeChoice === 'random' ? this.randomBiome() : this.biomeChoice;
+    this.resetMatch(this.blueprintChoice === 'random' ? this.randomBlueprint() : this.blueprintChoice);
   }
 
   private randomBlueprint(): BlueprintId {
@@ -1320,6 +1676,44 @@ export class Game {
       fx: (kind, position) => this.events.fx(kind, position),
       changed: () => this.publishAll(),
     });
+    this.crane = Crane.create(this.level, this.bridge, {
+      fx: (kind, position) => this.events.fx(kind, position),
+      notice: (person, text) => this.events.notice(person.info.id, text),
+      hit: (victim, operator) => {
+        this.dropPiece(victim);
+        if (operator) victim.shovedBy = { person: operator, seconds: SECRETS.blameSeconds };
+      },
+      placed: (operator) => {
+        if (operator) this.reward(operator, 'placed');
+      },
+      changed: () => this.publishAll(),
+    });
+    this.seagull = new Seagull(this.world, this.bridge, this.level.area.halfDepth, this.random, {
+      fx: (kind, { x, y, z }) => this.events.fx(kind, { x, y, z }),
+      snatch: (victim) => {
+        this.releaseHands(victim);
+        this.events.notice(victim.info.id, 'Une mouette vient de te braquer.');
+      },
+      scaredBy: (person) => {
+        person.stats.gulls++;
+        this.events.notice(person.info.id, 'Mouette chassée. Elle reviendra, avec sa famille.');
+      },
+      announce: (title, text) => this.events.announce(title, text),
+      changed: () => this.publishAll(),
+    });
+    const booth = this.level.stations.find((station) => station.kind === 'phone');
+    this.phone = new Phone(booth?.position ?? { x: 0, y: 0, z: 0 }, {
+      fx: (kind, position) => this.events.fx(kind, position),
+      changed: () => this.publishState(),
+    });
+    this.objectives = new SecretObjectives(this.random, (person) => {
+      this.events.fx('goal', person.position);
+      this.events.notice(person.info.id, 'Objectif secret réussi ! Choisis ta prime.');
+    });
+    this.mondayRules = [];
+    this.footing = NORMAL_FOOTING;
+    this.payments = [];
+    this.photos = [];
     this.playground = new Playground(this.decor, {
       boing: (position) => this.events.fx('boing', position),
       goal: (position) => {
@@ -1343,7 +1737,10 @@ export class Game {
     this.drawbridge = null;
     this.riders = null;
     this.suspects = [];
-    this.lastWorkers.clear();
+    this.workers.clear();
+    this.firstBreak = null;
+    this.clue = null;
+    this.days = [];
     this.claims.clear();
     this.npcs = new NpcCrew(this.world, this.random, (joint) => {
       joint.look = 'loose';
@@ -1376,7 +1773,13 @@ export class Game {
       person.boostSeconds = 0;
       person.stunSeconds = 0;
       person.isInLobby = true;
-      person.stats = { placed: 0, bolted: 0, inspected: 0, falls: 0, rides: 0, rescues: 0 };
+      person.stats = emptyStats();
+      person.wasSuspended = person.hasInsurance = person.hasPhotographed = false;
+      person.voteWeight = 1;
+      person.perks = [];
+      person.morningPerks = [];
+      person.gift = null;
+      person.shovedBy = null;
       person.recover();
       person.info.ready = false;
       person.info.suspended = false;
@@ -1394,6 +1797,8 @@ export class Game {
       plansHidden: this.plansHiddenSeconds > 0,
       day: this.day,
       hasSunkenPier: this.piers.pending !== null,
+      isPhoneRinging: this.phone.isRinging,
+      crane: this.crane,
     };
   }
 
@@ -1430,8 +1835,14 @@ export class Game {
       get boatZ() {
         return game.drawbridge?.boatZ ?? 0;
       },
+      get crane() {
+        return game.crane;
+      },
       get isDuelOpen() {
         return game.campLife.isDuelOpen;
+      },
+      get isDecisive() {
+        return game.day === MATCH.days || (game.isContested && game.sunkCount >= MATCH.sunkLimit - 1);
       },
       get suspects() {
         return game.suspects;
@@ -1455,6 +1866,7 @@ export class Game {
     for (const { def, body } of this.decor) yield { info: { id: def.id, kind: 'decor' }, body };
     if (this.vehicle) yield { info: this.vehicle.info, body: this.vehicle.body };
     if (this.drawbridge) yield { info: this.drawbridge.info, body: this.drawbridge.boat };
+    if (this.seagull.body) yield { info: this.seagull.info, body: this.seagull.body, yaw: this.seagull.yaw };
   }
 
   private publishState(): void {
@@ -1503,6 +1915,12 @@ export class Game {
       highSeconds: Math.ceil(person.highSeconds),
       canInspect: targets.inspect !== null,
       canSabotage: targets.sabotage !== null,
+      ...this.objectives.viewOf(person),
+      perks: person.perks,
+      call: this.phone.callOf(person),
+      gift: person.gift,
+      canPhotograph: this.canPhotograph(person),
+      crane: person.stance === 'crane' && this.crane ? this.crane.view : null,
       targetId: targetIdOf(use) ?? targets.inspect?.def.id ?? targets.sabotage?.def.id ?? null,
       carrying: person.piece?.item ?? null,
       working: person.work

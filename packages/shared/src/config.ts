@@ -22,6 +22,13 @@ export const MATCH = {
     (((players <= 1 ? 300 : players <= 2 ? 220 : players <= 5 ? 165 : 175) * spans) / 3) * (day === 1 ? 1 : 0.75),
   /** Prime de temps le lendemain d'un passage réussi. */
   successBonusSeconds: 20,
+  /** Règle « chaque convoi compte » : autant de convois à l'eau et le chantier ferme. */
+  sunkLimit: 2,
+  /** Ce que touche l'imposteur à chaque convoi coulé. */
+  sunkPrize: 3,
+  /** Deux convois passés sur deux : la mairie rallonge la dernière journée et paie un gardien de nuit. */
+  flawlessBonusSeconds: 25,
+  guardedNight: { planks: 0, bolts: 2, girders: 0, seized: 0 },
   voteSeconds: 40,
   debriefSeconds: 9,
   minPlayersForImpostor: 3,
@@ -210,8 +217,28 @@ export const DROWNING = {
 /** Deux personnes qui fêtent en même temps, côte à côte : tope là, et un coup de boost. */
 export const HIGH_FIVE = { reach: 2, seconds: 6, cooldown: 25 } as const;
 
-/** Grue du pont préfabriqué : un aux commandes, un à l'élingue. */
-export const CRANE = { seconds: 4, decay: 0.5 } as const;
+/** Grue du pont préfabriqué, pilotée à la main : un seul suffit, un second à l'élingue calme le balancement. */
+export const CRANE = {
+  mastHeight: 10,
+  /** Vitesse du chariot et du crochet, en mètres par seconde. */
+  speed: 6.8,
+  acceleration: 9,
+  hoistSpeed: 4.5,
+  minRadius: 2.5,
+  minHeight: 0.9,
+  maxHeight: 8.6,
+  /** Hauteur du crochet au-dessus du centre d'un bloc. */
+  slingLength: 0.85,
+  /** Frottement du balancement, seul puis avec quelqu'un à l'élingue. */
+  damping: 1.05,
+  guidedDamping: 4,
+  guidedSpeed: 1.35,
+  grabReach: 1.7,
+  /** Le bloc se cale tout seul s'il est lâché à cette distance de son emplacement. */
+  placeReach: 1.1,
+  /** Au-delà de cette vitesse, le bloc ne pousse plus les gens : il les envoie. */
+  hitSpeed: 1.6,
+} as const;
 
 /** Pont-levis : il faut tenir le tablier levé pendant que le bateau passe. */
 export const DRAWBRIDGE = {
@@ -273,7 +300,6 @@ export const SABOTAGES: readonly SabotageSpec[] = [
 ];
 
 export const WALLET = {
-  start: 2,
   /** Gagné à chaque pièce posée et chaque boulon serré : le traître s'enrichit en travaillant bien. */
   perJob: 1,
   max: 12,

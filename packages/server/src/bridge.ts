@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { GIRDER_Z, PHYSICS, STRENGTH, spanStrength, trussSlotId } from '@pont/shared';
 import type { JointDef, JointLook, ItemId, Level, PieceKind, SlotDef, Vec3 } from '@pont/shared';
-import { Piece } from './piece';
+import { Piece, setBounciness } from './piece';
 
 export interface JointState {
   readonly def: JointDef;
@@ -43,6 +43,7 @@ const clampUnit = (value: number): number => Math.min(1, Math.max(0, value));
 export class Bridge {
   readonly pieces = new Set<Piece>();
   readonly joints = new Map<string, JointState>();
+  private bouncy = false;
   private readonly placed = new Map<string, Piece>();
   private readonly slotById: ReadonlyMap<string, SlotDef>;
   private readonly anchor: RAPIER.RigidBody;
@@ -61,6 +62,12 @@ export class Bridge {
     }
   }
 
+  /** Sol en mousse : tout ce qui n'est pas posé rebondit. */
+  set isBouncy(value: boolean) {
+    this.bouncy = value;
+    for (const piece of this.pieces) setBounciness(piece.collider, value);
+  }
+
   get filledSlots(): string[] {
     return [...this.placed.keys()];
   }
@@ -71,6 +78,7 @@ export class Bridge {
 
   createPiece(item: ItemId, position: Vec3): Piece {
     const piece = new Piece(this.world, item, position, this.level.itemSizes[item] ?? { x: 1, y: 1, z: 1 });
+    if (this.bouncy) setBounciness(piece.collider, true);
     this.pieces.add(piece);
     return piece;
   }

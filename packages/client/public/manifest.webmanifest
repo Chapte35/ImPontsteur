@@ -1,0 +1,15 @@
+{
+  "name": "Pont Imposteur",
+  "short_name": "Pont",
+  "description": "Trois jours pour bâtir un pont. L'un de vous préférerait qu'il tombe.",
+  "lang": "fr",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#26343d",
+  "theme_color": "#26343d",
+  "icons": [
+    { "src": "/icon.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "/icon-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable" }
+  ]
+}

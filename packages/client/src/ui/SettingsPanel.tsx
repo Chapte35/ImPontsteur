@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ACTIONS, DEFAULT_SETTINGS, SENSITIVITY, bind, useKeyLabels, useSettings } from '../game/settings';
+import { ACTIONS, DEFAULT_SETTINGS, QUALITIES, SENSITIVITY, bind, useKeyLabels, useSettings } from '../game/settings';
 import type { Action } from '../game/settings';
 import { useGameStore } from '../game/store';
+import { useIsTouch } from './useTouchScreen';
 
 const percent = (value: number): string => `${Math.round(value * 100)} %`;
 
 export function SettingsPanel() {
-  const { volume, ambience, sensitivity, isLookInverted } = useSettings();
+  const { volume, ambience, sensitivity, isLookInverted, quality } = useSettings();
+  const isTouch = useIsTouch();
   const isMuted = useGameStore((state) => state.isMuted);
   return (
     <div className="dialog-body settings">
@@ -14,7 +16,19 @@ export function SettingsPanel() {
       <Slider label="Volume général" value={volume} min={0} max={1} step={0.05} format={percent} onChange={(value) => useSettings.setState({ volume: value })} />
       <Slider label="Rivière et ambiance" value={ambience} min={0} max={1} step={0.05} format={percent} onChange={(value) => useSettings.setState({ ambience: value })} />
       <Toggle label="Couper tous les sons" isOn={isMuted} onChange={(value) => useGameStore.setState({ isMuted: value })} />
-      <h3>Souris</h3>
+      <h3>Image</h3>
+      <div className="row">
+        <span>Qualité</span>
+        <div className="choices" role="group" aria-label="Qualité de l’image">
+          {QUALITIES.map(({ id, label }) => (
+            <button key={id} type="button" aria-pressed={quality === id} onClick={() => useSettings.setState({ quality: id })}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p>En automatique, le jeu s’allège tout seul quand il rame. Si ton téléphone chauffe, prends « Légère ».</p>
+      <h3>{isTouch ? 'Caméra' : 'Souris'}</h3>
       <Slider
         label="Sensibilité"
         value={sensitivity}
@@ -24,8 +38,12 @@ export function SettingsPanel() {
         onChange={(value) => useSettings.setState({ sensitivity: value })}
       />
       <Toggle label="Inverser l’axe vertical" isOn={isLookInverted} onChange={(value) => useSettings.setState({ isLookInverted: value })} />
-      <h3>Touches</h3>
-      <KeyBindings />
+      {!isTouch && (
+        <>
+          <h3>Touches</h3>
+          <KeyBindings />
+        </>
+      )}
       <button type="button" className="reset" onClick={() => useSettings.setState(DEFAULT_SETTINGS)}>
         Tout remettre par défaut
       </button>

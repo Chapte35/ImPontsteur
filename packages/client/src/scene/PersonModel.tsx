@@ -1,4 +1,4 @@
-import { CHOP, PLAYER, WORK } from '@pont/shared';
+import { CHOP, MONDAY, PLAYER, WORK } from '@pont/shared';
 import type { PersonInfo, Pose } from '@pont/shared';
 import { Html } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
@@ -8,6 +8,7 @@ import type { AnimationAction } from 'three';
 import { live } from '../game/live';
 import { useGameStore } from '../game/store';
 import { ANIMATIONS_URL, useModel, workerUrl } from './models';
+import { GroundMark } from './GroundMark';
 import { aimBone, createRig } from './person-rig';
 import type { Rig } from './person-rig';
 
@@ -33,6 +34,7 @@ const CLIPS: Record<Pose, { clip: string; seconds?: number }> = {
   swim: { clip: 'Running_A', seconds: 0.9 },
   drink: { clip: 'Idle' },
   duel: { clip: 'Idle' },
+  hang: { clip: 'Running_A', seconds: 0.5 },
 };
 
 const UP = new Vector3(0, 1, 0);
@@ -41,7 +43,10 @@ export function PersonModel({ person }: { person: PersonInfo }) {
   const { scene } = useModel(workerUrl(person.job));
   const { animations } = useModel(ANIMATIONS_URL);
   const isLocal = useGameStore((state) => state.playerId === person.id);
-  const hat = person.job === 'cook' ? 'toque' : 'helmet';
+  const hat = person.hat !== 'job' ? person.hat : person.job === 'cook' ? 'toque' : 'helmet';
+  const isLobby = useGameStore((state) => state.game.phase === 'lobby');
+  const isTiny = useGameStore((state) => state.game.mondayRules.includes('giant'));
+  const scale = SCALE * (isTiny ? MONDAY.smallScale : 1);
   const rig = useMemo(() => createRig(scene, { color: person.color, hat }), [scene, person.color, hat]);
   const mixer = useMemo(() => new AnimationMixer(rig.root), [rig]);
   const head = useMemo(() => new HeadTurner(rig), [rig]);
@@ -90,16 +95,20 @@ export function PersonModel({ person }: { person: PersonInfo }) {
   });
 
   return (
-    <group position-y={FEET_Y} scale={SCALE}>
+    <>
+    <GroundMark />
+    <group position-y={FEET_Y} scale={scale}>
       <primitive object={rig.root} />
       {!isLocal && (
         <Html center position={[0, 3, 0]} className="nameplate" zIndexRange={[5, 0]}>
           {person.suspended && '🚫 '}
           {person.bot && '🤖 '}
           {person.name}
+          {isLobby && person.title && <em>{person.title}</em>}
         </Html>
       )}
     </group>
+    </>
   );
 }
 
@@ -112,6 +121,8 @@ const ARM_SWINGS: Partial<Record<Pose, ArmSwing>> = {
   air: (_, sign) => ({ up: 0.55, out: 0.55, forward: 0.6 * sign }),
   // Le coude levé, le reste du corps suit.
   drink: (_, sign) => (sign === 1 ? { up: 0.75, out: -0.35, forward: 0.8 } : { up: -1, out: 0.3, forward: 0 }),
+  // Suspendu par le col, il pédale dans le vide.
+  hang: (time, sign) => ({ up: 1, out: 0.12 + Math.sin(time * 9 + sign) * 0.06, forward: 0 }),
   duel: (time, sign) => (sign === 1 ? { up: 0.35, out: 0.1 + Math.sin(time * 19) * 0.08, forward: 1 } : { up: -0.4, out: 0.6, forward: 0.4 }),
   swim: (time, sign) => ({ up: 0.7 + Math.sin(time * 7 + sign) * 0.5, out: 0.7, forward: Math.cos(time * 7 + sign) * 0.4 }),
   // Moulinets paniqués, un bras en retard sur l'autre.

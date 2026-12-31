@@ -8,6 +8,8 @@ import type { Group, PointLight } from 'three';
 import { onFx } from '../game/live';
 import { useGameStore } from '../game/store';
 import { useLevel } from '../game/useLevel';
+import { useQuality } from '../game/useQuality';
+import { Baked } from './Baked';
 import { ANIMATIONS_URL, useModel, workerUrl } from './models';
 import { createRig } from './person-rig';
 import { useSign } from './sign';
@@ -68,16 +70,18 @@ function Goal() {
   );
   return (
     <group position={[x, 0, z]}>
-      {[-half, half].map((side) => (
-        <group key={side}>
-          {tube([0, height / 2, side], height, 'y', 0.08)}
-          {tube([-depth, height / 2, side], height, 'y', 0.045)}
-          {tube([-depth / 2, height, side], depth, 'x', 0.045)}
-          {tube([-depth / 2, 0.05, side], depth, 'x', 0.045)}
-        </group>
-      ))}
-      {tube([0, height, 0], width + 0.16, 'z', 0.08)}
-      {tube([-depth, height, 0], width, 'z', 0.045)}
+      <Baked>
+        {[-half, half].map((side) => (
+          <group key={side}>
+            {tube([0, height / 2, side], height, 'y', 0.08)}
+            {tube([-depth, height / 2, side], height, 'y', 0.045)}
+            {tube([-depth / 2, height, side], depth, 'x', 0.045)}
+            {tube([-depth / 2, 0.05, side], depth, 'x', 0.045)}
+          </group>
+        ))}
+        {tube([0, height, 0], width + 0.16, 'z', 0.08)}
+        {tube([-depth, height, 0], width, 'z', 0.045)}
+      </Baked>
       <lineSegments geometry={net}>
         <lineBasicMaterial color="#ffffff" transparent opacity={0.75} />
       </lineSegments>
@@ -105,10 +109,12 @@ function Trampoline() {
   const { x, z, radius } = PLAYGROUND.trampoline;
   return (
     <group position={[x, 0, z]}>
-      <mesh castShadow position-y={0.5} rotation-x={Math.PI / 2}>
-        <torusGeometry args={[radius, 0.11, 8, 26]} />
-        <meshStandardMaterial color="#2e86ab" roughness={0.5} />
-      </mesh>
+      <Baked>
+        <mesh castShadow position-y={0.5} rotation-x={Math.PI / 2}>
+          <torusGeometry args={[radius, 0.11, 8, 26]} />
+          <meshStandardMaterial color="#2e86ab" roughness={0.5} />
+        </mesh>
+      </Baked>
       <group ref={pad} position-y={0.5}>
         <mesh receiveShadow>
           <cylinderGeometry args={[radius - 0.08, radius - 0.08, 0.04, 26]} />
@@ -119,15 +125,17 @@ function Trampoline() {
           <meshStandardMaterial color="#f5c400" />
         </mesh>
       </group>
-      {[0, 1, 2, 3, 4].map((i) => {
-        const angle = (i / 5) * Math.PI * 2;
-        return (
-          <mesh key={i} castShadow position={[Math.cos(angle) * radius, 0.25, Math.sin(angle) * radius]}>
-            <cylinderGeometry args={[0.06, 0.06, 0.5, 6]} />
-            <meshStandardMaterial color="#8d9ca8" />
-          </mesh>
-        );
-      })}
+      <Baked>
+        {[0, 1, 2, 3, 4].map((i) => {
+          const angle = (i / 5) * Math.PI * 2;
+          return (
+            <mesh key={i} castShadow position={[Math.cos(angle) * radius, 0.25, Math.sin(angle) * radius]}>
+              <cylinderGeometry args={[0.06, 0.06, 0.5, 6]} />
+              <meshStandardMaterial color="#8d9ca8" />
+            </mesh>
+          );
+        })}
+      </Baked>
     </group>
   );
 }
@@ -135,6 +143,7 @@ function Trampoline() {
 function Campfire() {
   const flames = useRef<Group>(null);
   const light = useRef<PointLight>(null);
+  const { hasLamps } = useQuality();
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
     flames.current?.children.forEach((flame, i) => {
@@ -146,18 +155,20 @@ function Campfire() {
   const { x, z } = PLAYGROUND.campfire;
   return (
     <group position={[x, 0, z]}>
-      {[0, 1, 2].map((i) => (
-        <mesh key={i} castShadow position-y={0.12} rotation={[0, (i * Math.PI) / 3, Math.PI / 2]}>
-          <cylinderGeometry args={[0.1, 0.1, 1.2, 6]} />
-          <meshStandardMaterial color="#6a4526" />
-        </mesh>
-      ))}
-      {Array.from({ length: 9 }, (_, i) => (
-        <mesh key={i} castShadow position={[Math.cos((i / 9) * 6.28) * 0.8, 0.1, Math.sin((i / 9) * 6.28) * 0.8]}>
-          <dodecahedronGeometry args={[0.17]} />
-          <meshStandardMaterial color="#8b8b86" />
-        </mesh>
-      ))}
+      <Baked>
+        {[0, 1, 2].map((i) => (
+          <mesh key={i} castShadow position-y={0.12} rotation={[0, (i * Math.PI) / 3, Math.PI / 2]}>
+            <cylinderGeometry args={[0.1, 0.1, 1.2, 6]} />
+            <meshStandardMaterial color="#6a4526" />
+          </mesh>
+        ))}
+        {Array.from({ length: 9 }, (_, i) => (
+          <mesh key={i} castShadow position={[Math.cos((i / 9) * 6.28) * 0.8, 0.1, Math.sin((i / 9) * 6.28) * 0.8]}>
+            <dodecahedronGeometry args={[0.17]} />
+            <meshStandardMaterial color="#8b8b86" />
+          </mesh>
+        ))}
+      </Baked>
       <group ref={flames} position-y={0.15}>
         {(['#ff7a1a', '#ffb52e', '#ffe27a'] as const).map((color, i) => (
           <mesh key={color} position-y={0.5 - i * 0.08}>
@@ -166,7 +177,7 @@ function Campfire() {
           </mesh>
         ))}
       </group>
-      <pointLight ref={light} position-y={1.1} color="#ff9a3c" distance={13} intensity={14} />
+      {hasLamps && <pointLight ref={light} position-y={1.1} color="#ff9a3c" distance={13} intensity={14} />}
     </group>
   );
 }

@@ -9,10 +9,6 @@ import { TAP_ACTIONS } from './actions';
 const LOBBY_KEYS: Record<string, ClientMessage> = {
   KeyB: { type: 'addBot' },
   KeyN: { type: 'removeBot' },
-  KeyP: { type: 'nextBlueprint' },
-  KeyJ: { type: 'nextBiome' },
-  KeyL: { type: 'nextSize' },
-  KeyI: { type: 'nextPracticeRole' },
 };
 
 /** Touches hors déplacement : prêt, caméra, son, et la rangée de chiffres (achats ou vote). */
@@ -38,6 +34,7 @@ export function useHotkeys(): void {
         if (job) send({ type: 'job', job: job.id });
       } else if (event.code === bindings.ready) TAP_ACTIONS.ready?.();
       else if (event.code === bindings.view) TAP_ACTIONS.view?.();
+      else if (event.code === bindings.photo) TAP_ACTIONS.photo?.();
       else if (event.code === bindings.mute) TAP_ACTIONS.mute?.();
       else if (digit !== undefined && game.phase === 'build' && me.role === 'impostor') {
         // La touche 0 suit le 9, comme sur le clavier.

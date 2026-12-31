@@ -2,10 +2,12 @@ import { Canvas } from '@react-three/fiber';
 import { Suspense, useMemo } from 'react';
 import { BackSide, Color } from 'three';
 import { useGameStore } from '../game/store';
-import { useLevel } from '../game/useLevel';
+import { useQuality } from '../game/useQuality';
 import { useTheme } from '../game/useTheme';
 import { Blueprints, Fixings, Piles, SuspensionCables } from './BridgeParts';
 import { Stars } from './Stars';
+import { PhotoCamera } from './PhotoCamera';
+import { QualityWatcher, Sun } from './Sun';
 import { Effects } from './Effects';
 import { Entities } from './Entities';
 import { LocalPlayer } from './LocalPlayer';
@@ -28,7 +30,7 @@ void main() {
 }`;
 
 export function Scene() {
-  const { gorge } = useLevel();
+  const { pixelRatio } = useQuality();
   const biome = useGameStore((state) => state.game.biome);
   const theme = useTheme();
   const skyUniforms = useMemo(
@@ -36,7 +38,7 @@ export function Scene() {
     [theme],
   );
   return (
-    <Canvas shadows="percentage" dpr={[1, 1.75]} camera={{ fov: 58, near: 0.25, far: 330, position: [-54, 6, 0] }}>
+    <Canvas shadows="percentage" dpr={pixelRatio < 1 ? pixelRatio : [1, pixelRatio]} camera={{ fov: 58, near: 0.25, far: 330, position: [-54, 6, 0] }}>
       <fog attach="fog" args={[theme.horizon, ...theme.fog]} />
       <mesh frustumCulled={false}>
         <sphereGeometry args={[250, 24, 16]} />
@@ -52,21 +54,8 @@ export function Scene() {
       </mesh>
       {theme.hasStars && <Stars />}
       <hemisphereLight args={[theme.ambient.sky, theme.ambient.ground, theme.ambient.intensity]} />
-      <directionalLight
-        key={gorge.right}
-        castShadow
-        color={theme.sun.color}
-        position={theme.sun.position}
-        intensity={theme.sun.intensity}
-        shadow-mapSize={[4096, 4096]}
-        shadow-camera-left={-76}
-        shadow-camera-right={gorge.right + 34}
-        shadow-camera-top={36}
-        shadow-camera-bottom={-36}
-        shadow-camera-far={130}
-        shadow-bias={-0.0003}
-        shadow-normalBias={0.04}
-      />
+      <Sun />
+      <QualityWatcher />
       <Suspense fallback={null}>
         <World />
         <Piles />
@@ -75,6 +64,7 @@ export function Scene() {
         <SuspensionCables />
         <Entities />
       </Suspense>
+      <PhotoCamera />
       <Effects />
       <LocalPlayer />
     </Canvas>

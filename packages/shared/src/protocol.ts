@@ -1,10 +1,19 @@
 import { SABOTAGES } from './config';
 import type { SabotageId, VehicleId } from './config';
+import { HEADWEAR } from './career';
+import type { Career, HeadwearId } from './career';
+import { BIOMES } from './biomes';
+import type { MondayRuleId } from './monday';
+import { PERKS, PHOTO } from './secrets';
+import type { ObjectiveId, PerkId } from './secrets';
 import { JOBS } from './jobs';
 import type { JobId } from './jobs';
 import type { ItemId } from './items';
 import type { BiomeId } from './biomes';
+import { BLUEPRINTS } from './level';
 import type { BlueprintId, BridgeSize, Vec3 } from './level';
+import { MATCH_OPTIONS, MATCH_OPTION_IDS } from './match-options';
+import type { MatchSettings } from './match-options';
 
 export type Phase = 'lobby' | 'build' | 'test' | 'vote' | 'result';
 
@@ -52,22 +61,31 @@ export interface PersonInfo {
   npc: boolean;
   /** Collègue artificiel : joue, vote et peut trahir comme un humain. */
   bot: boolean;
+  /** Connexion perdue : sa place l'attend encore un peu. */
+  away: boolean;
   ready: boolean;
   /** Mis à pied par le vote : ne peut rien toucher jusqu'au lendemain. */
   suspended: boolean;
   /** Ce qu'il a en main au camp. */
   held: 'mug' | 'pipe' | null;
+  hat: HeadwearId;
+  /** Titre gagné sur le CV. Vide pour ceux qui n'en ont pas. */
+  title: string;
 }
 
-export type Pose = 'idle' | 'run' | 'air' | 'carry' | 'carryRun' | 'hammer' | 'inspect' | 'cheer' | 'sit' | 'flail' | 'chop' | 'swim' | 'drink' | 'duel';
+export type Pose = 'idle' | 'run' | 'air' | 'carry' | 'carryRun' | 'hammer' | 'inspect' | 'cheer' | 'sit' | 'flail' | 'chop' | 'swim' | 'drink' | 'duel' | 'hang';
 
 export type EntityInfo =
   | { id: string; kind: 'person' }
   | { id: string; kind: 'decor' }
   | { id: string; kind: 'vehicle'; vehicle: VehicleId }
   | { id: string; kind: 'boat' }
+  | { id: string; kind: 'seagull' }
   /** `isExpiring` : oubliée par terre depuis trop longtemps, elle va disparaître. */
   | { id: string; kind: 'piece'; item: ItemId; size: Vec3; isExpiring: boolean };
+
+/** Crochet (x, y, z), puis chariot (x, z). */
+export type CraneFrame = [number, number, number, number, number];
 
 /** [id, x, y, z, qx, qy, qz, qw] : un tableau pour ne pas répéter les clés 30 fois par seconde. */
 export type EntityTransform = [string, number, number, number, number, number, number, number];
@@ -88,12 +106,20 @@ export interface LogEntry {
 }
 
 export interface MatchResult {
-  /** `builders` : le dernier convoi est passé. */
   winner: 'builders' | 'impostors';
   headline: string;
   impostors: string[];
   awards: Array<{ title: string; name: string; detail: string }>;
+  /** Objectifs secrets réussis, enfin avoués. */
+  secrets: Array<{ name: string; day: number; text: string }>;
   log: LogEntry[];
+}
+
+/** Photo du jour. L'image vient du navigateur du photographe, déjà réduite. */
+export interface Photo {
+  by: string;
+  caption: string;
+  image: string;
 }
 
 /** Combien de fois chaque métier a été choisi par un humain, et combien de fois il a gagné. */
@@ -103,9 +129,16 @@ export interface GameState {
   phase: Phase;
   blueprint: BlueprintId;
   biome: BiomeId;
+  /** Choix faits au camp. `random` : tiré au sort à chaque partie. */
+  blueprintChoice: BlueprintId | 'random';
+  biomeChoice: BiomeId | 'random';
   size: BridgeSize;
   sizeChoice: SizeChoice;
   practiceRole: PracticeRole;
+  settings: MatchSettings;
+  /** Règles du lundi matin en vigueur aujourd'hui. */
+  mondayRules: MondayRuleId[];
+  isPhoneRinging: boolean;
   day: number;
   /** Convois tirés au sort pour les trois jours. */
   convoys: VehicleId[];
@@ -135,6 +168,8 @@ export interface GameState {
   /** Qui a déjà voté, sans dire pour qui. */
   voted: string[];
   debrief: string | null;
+  /** Après un convoi coulé : de quoi accuser quelqu'un avec un début de raison. */
+  clue: string | null;
   result: MatchResult | null;
 }
 
@@ -154,6 +189,18 @@ export interface PrivateState {
   /** Pourquoi rien n'est possible ici, quand ça mérite une explication. */
   hint: string | null;
   carrying: ItemId | null;
+  /** Objectif secret du jour. */
+  objective: { id: ObjectiveId; progress: number; status: 'active' | 'done' | 'failed' } | null;
+  /** Primes proposées après un objectif réussi. */
+  perkChoices: PerkId[];
+  perks: PerkId[];
+  /** Ce que le téléphone a dit, et à l'imposteur seulement, un mensonge clé en main. */
+  call: { truth: string; lie: string | null } | null;
+  /** Coup bas offert par le lundi matin. */
+  gift: SabotageId | null;
+  canPhotograph: boolean;
+  /** Aux commandes de la grue. `load` : ce qui pend au crochet. */
+  crane: { load: 'none' | 'block' | 'person'; canGrab: boolean; canPlace: boolean } | null;
   /** Durée du geste en cours, pour la jauge. */
   working: { label: string; seconds: number; needsPartner: boolean } | null;
   /** Secondes avant de pouvoir réutiliser son pouvoir. */
@@ -166,27 +213,44 @@ export interface PrivateState {
   highSeconds: number;
 }
 
-export type FxKind = 'pickup' | 'place' | 'hammer' | 'bolted' | 'unbolted' | 'snap' | 'crash' | 'explosion' | 'splash' | 'cheer' | 'crank' | 'shove' | 'rally' | 'leap' | 'lock' | 'chop' | 'timber' | 'saw' | 'cannon' | 'fill' | 'boing' | 'goal' | 'slip' | 'poof' | 'party' | 'highfive' | 'rescue' | 'throw' | 'meal' | 'order' | 'drink' | 'toast' | 'puff' | 'slam' | 'horn' | 'weld' | 'jukebox';
+export type FxKind = 'pickup' | 'place' | 'hammer' | 'bolted' | 'unbolted' | 'snap' | 'crash' | 'explosion' | 'splash' | 'cheer' | 'crank' | 'shove' | 'rally' | 'leap' | 'lock' | 'chop' | 'timber' | 'saw' | 'cannon' | 'fill' | 'boing' | 'goal' | 'slip' | 'poof' | 'party' | 'highfive' | 'rescue' | 'throw' | 'meal' | 'order' | 'drink' | 'toast' | 'puff' | 'slam' | 'horn' | 'weld' | 'jukebox' | 'ring' | 'gull' | 'hook' | 'flash' | 'bounce' | 'teleport';
 
 export type ClientMessage =
-  | { type: 'join'; name: string }
+  | { type: 'join'; name: string; token: string; profile: string }
   | { type: 'intent'; intent: PlayerIntent }
   | { type: 'ready' }
   | { type: 'job'; job: JobId }
   | { type: 'addBot' }
   | { type: 'removeBot' }
-  | { type: 'nextBlueprint' }
-  | { type: 'nextBiome' }
-  | { type: 'nextSize' }
-  | { type: 'nextPracticeRole' }
+  | { type: 'setup'; setting: SetupSetting; choice: string }
+  | { type: 'hat'; hat: HeadwearId }
+  | { type: 'perk'; perk: PerkId }
+  | { type: 'photo'; image: string }
   | { type: 'buy'; sabotage: SabotageId }
   | { type: 'vote'; targetId: string | null };
+
+/** Tout ce qui se règle au camp : une seule porte d'entrée, une seule liste de choix valides. */
+export const SETUP_CHOICES = {
+  blueprint: ['random', ...BLUEPRINTS.map(({ id }) => id)],
+  biome: ['random', ...BIOMES.map(({ id }) => id)],
+  size: ['auto', 'short', 'medium', 'long'],
+  practiceRole: ['random', 'impostor', 'builder'],
+  ...(Object.fromEntries(MATCH_OPTION_IDS.map((id) => [id, MATCH_OPTIONS[id].choices.map((choice) => choice.id)])) as Record<
+    keyof typeof MATCH_OPTIONS,
+    string[]
+  >),
+};
+export type SetupSetting = keyof typeof SETUP_CHOICES;
 
 export type ServerMessage =
   | { type: 'welcome'; playerId: string }
   | { type: 'refused'; reason: string }
   | { type: 'state'; state: GameState }
   | { type: 'private'; state: PrivateState }
+  /** CV du joueur : à l'arrivée, puis après chaque partie. */
+  | { type: 'career'; career: Career }
+  /** Photos du jour, dévoilées au vote. */
+  | { type: 'photos'; photos: Photo[] }
   | { type: 'entities'; entities: EntityInfo[] }
   | {
       type: 'snapshot';
@@ -204,8 +268,8 @@ export type ServerMessage =
       piers: number[];
       /** Ouverture du pont-levis, de 0 à 1. */
       lift: number;
-      /** Avancée du bloc suspendu à la grue, de 0 à 1. */
-      crane: number;
+      /** Grue : crochet (x, y, z), puis chariot (x, z). Null s'il n'y en a pas. */
+      crane: CraneFrame | null;
       /** Bras de fer en cours : -1, le joueur de gauche gagne ; 1, celui de droite. */
       duel: number | null;
       /** Puissance du canon humain, null s'il est vide. */
@@ -216,7 +280,13 @@ export type ServerMessage =
   /** Message privé : seul le joueur concerné le reçoit. */
   | { type: 'notice'; text: string };
 
+/** Fermeture voulue par le serveur : le même joueur vient d'ouvrir le jeu ailleurs. */
+export const REPLACED_CODE = 4001;
+
 const MAX_NAME_LENGTH = 16;
+/** Jeton de reconnexion, tiré au hasard par le navigateur. */
+const JPEG = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
+const TOKEN = /^[\w-]{16,64}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -257,9 +327,10 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   if (!isRecord(value)) return null;
   switch (value.type) {
     case 'join': {
-      if (typeof value.name !== 'string') return null;
+      if (typeof value.name !== 'string' || typeof value.token !== 'string' || !TOKEN.test(value.token)) return null;
+      if (typeof value.profile !== 'string' || !TOKEN.test(value.profile)) return null;
       const name = value.name.trim().slice(0, MAX_NAME_LENGTH);
-      return name ? { type: 'join', name } : null;
+      return name ? { type: 'join', name, token: value.token, profile: value.profile } : null;
     }
     case 'intent': {
       const intent = parseIntent(value.intent);
@@ -268,11 +339,25 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     case 'ready':
     case 'addBot':
     case 'removeBot':
-    case 'nextBlueprint':
-    case 'nextBiome':
-    case 'nextSize':
-    case 'nextPracticeRole':
       return { type: value.type };
+    case 'setup': {
+      const setting = (Object.keys(SETUP_CHOICES) as SetupSetting[]).find((id) => id === value.setting);
+      const choice = setting && (SETUP_CHOICES[setting] as readonly string[]).find((id) => id === value.choice);
+      return setting && choice ? { type: 'setup', setting, choice } : null;
+    }
+    case 'hat': {
+      const hat = HEADWEAR.find((item) => item.id === value.hat);
+      return hat ? { type: 'hat', hat: hat.id } : null;
+    }
+    case 'perk': {
+      const perk = PERKS.find((item) => item.id === value.perk);
+      return perk ? { type: 'perk', perk: perk.id } : null;
+    }
+    case 'photo':
+      // Rien d'autre qu'un petit JPEG : le texte finit dans une balise image chez les autres.
+      return typeof value.image === 'string' && value.image.length <= PHOTO.maxLength && JPEG.test(value.image)
+        ? { type: 'photo', image: value.image }
+        : null;
     case 'job': {
       const job = JOBS.find((item) => item.id === value.job);
       return job ? { type: 'job', job: job.id } : null;

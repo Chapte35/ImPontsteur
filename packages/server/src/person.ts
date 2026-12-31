@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { CARRY, DROWNING, GORGE, IDLE_INTENT, ITEMS, JOB_POWERS, PHYSICS, PLAYER, SPAWNS } from '@pont/shared';
-import type { PersonInfo, PlayerIntent, Pose, SabotageId, Vec3 } from '@pont/shared';
+import { CARRY, DROWNING, GORGE, IDLE_INTENT, ITEMS, JOB_POWERS, MONDAY, PHYSICS, PLAYER, SPAWNS, emptyCareerStats } from '@pont/shared';
+import type { Career, PersonInfo, PlayerIntent, PerkId, Pose, SabotageId, Vec3 } from '@pont/shared';
 import type { Piece } from './piece';
 
 export type WorkKind = 'bolt' | 'sabotage' | 'inspect' | 'unbolt' | 'crank' | 'chop' | 'rescue';
@@ -22,7 +22,25 @@ export interface Stats {
   falls: number;
   rides: number;
   rescues: number;
+  gulls: number;
+  secrets: number;
+  votesRight: number;
+  votesWrong: number;
 }
+
+export const emptyStats = (): Stats => ({ placed: 0, bolted: 0, inspected: 0, falls: 0, rides: 0, rescues: 0, gulls: 0, secrets: 0, votesRight: 0, votesWrong: 0 });
+
+/** Ce que les règles du lundi matin changent au corps des gens. */
+export interface Footing {
+  /** Part de l'adhérence normale, 1 d'ordinaire. */
+  grip: number;
+  isBouncy: boolean;
+  /** Facteur de vitesse avec une pièce dans les bras. */
+  carry: number;
+}
+
+export const NORMAL_FOOTING: Footing = { grip: 1, isBouncy: false, carry: 1 };
+const MAX_BOUNCE = 9;
 
 const CAPSULE_HALF_TOTAL = PLAYER.halfHeight + PLAYER.radius;
 const CARRY_HEIGHT = 1.2;
@@ -34,6 +52,8 @@ const HEAD = { maxYaw: 1.2, maxPitch: 0.6 };
 const FALLING_SPEED = -7;
 const WATERLINE = GORGE.waterY + 0.35;
 const MOON_GRAVITY = 0.45;
+
+const STANCE_POSES: Record<NonNullable<Person['stance']>, Pose> = { duel: 'duel', cannon: 'air', crane: 'idle', hang: 'hang' };
 
 const clamp = (value: number, limit: number): number => Math.max(-limit, Math.min(limit, value));
 
@@ -64,8 +84,8 @@ export class Person {
   soakedSeconds = 0;
   fallsToday = 0;
   highFiveCooldown = 0;
-  /** Installé quelque part au camp : la touche saut libère. */
-  stance: 'duel' | 'cannon' | null = null;
+  /** Installé quelque part, au camp ou dans la grue. */
+  stance: 'duel' | 'cannon' | 'crane' | 'hang' | null = null;
   anchorPoint: Vec3 | null = null;
   drinks = 0;
   soberIn = 0;
@@ -74,7 +94,22 @@ export class Person {
   /** Réapparaît au camp de base plutôt qu'au pied du pont. */
   isInLobby = true;
   private emoteSeconds = 0;
-  stats: Stats = { placed: 0, bolted: 0, inspected: 0, falls: 0, rides: 0, rescues: 0 };
+  stats: Stats = emptyStats();
+  career: Career = { stats: emptyCareerStats(), hat: 'job' };
+  /** Déjà mis à pied dans cette partie : la trahison n'était pas parfaite. */
+  wasSuspended = false;
+  hasInsurance = false;
+  voteWeight = 1;
+  /** Primes gagnées, pour les afficher. */
+  perks: PerkId[] = [];
+  /** Primes gagnées le soir, à toucher demain. */
+  morningPerks: PerkId[] = [];
+  gift: SabotageId | null = null;
+  hasPhotographed = false;
+  /** Dernier à l'avoir bousculé, et depuis combien de temps. */
+  shovedBy: { person: Person; seconds: number } | null = null;
+  private footing: Footing = NORMAL_FOOTING;
+  private lastFall = 0;
   private previousIntent: PlayerIntent = IDLE_INTENT;
   private yaw = Math.PI / 2;
   private grounded = true;
@@ -102,7 +137,7 @@ export class Person {
 
   get pose(): Pose {
     if (this.swimSeconds > 0) return 'swim';
-    if (this.stance) return this.stance === 'duel' ? 'duel' : 'air';
+    if (this.stance) return STANCE_POSES[this.stance];
     if (this.isAnchored || this.seat !== null) return this.celebrating ? 'cheer' : 'sit';
     if (this.work?.kind === 'inspect' || this.work?.kind === 'chop') return this.work.kind;
     if (this.work) return 'hammer';
@@ -131,7 +166,7 @@ export class Person {
   }
 
   /** Vrai uniquement au pas où la touche vient d'être enfoncée. */
-  justPressed(key: 'use' | 'drop' | 'jump' | 'ability' | 'emote'): boolean {
+  justPressed(key: 'use' | 'drop' | 'jump' | 'ability' | 'emote' | 'sabotage'): boolean {
     return this.intent[key] && !this.previousIntent[key];
   }
 
@@ -193,11 +228,14 @@ export class Person {
   }
 
   /** À appeler avant chaque pas de simulation. */
-  move(world: RAPIER.World, wind: number): void {
+  move(world: RAPIER.World, wind: number, footing: Footing = NORMAL_FOOTING): void {
     if (this.isAnchored || this.seat !== null) return;
+    this.footing = footing;
+    if (this.shovedBy && (this.shovedBy.seconds -= 1 / PHYSICS.tickRate) <= 0) this.shovedBy = null;
     this.grounded = this.checkGrounded(world);
     this.soakedSeconds = Math.max(0, this.soakedSeconds - 1 / PHYSICS.tickRate);
     this.highFiveCooldown = Math.max(0, this.highFiveCooldown - 1 / PHYSICS.tickRate);
+    if (footing.isBouncy) this.bounce();
     this.body.setGravityScale(this.highSeconds > 0 ? MOON_GRAVITY : 1, true);
     if (this.swimSeconds > 0) {
       this.body.setLinvel({ x: 0, y: (WATERLINE - this.position.y) * 4, z: Math.sin(this.swimSeconds * 0.8) * 0.7 }, true);
@@ -224,13 +262,21 @@ export class Person {
     const velocity = this.body.linvel();
     const changeX = moveX * speed + pull.x - velocity.x;
     const changeZ = moveZ * speed + pull.z + (this.work ? 0 : wind) - velocity.z;
-    const scale = Math.min(1, PLAYER.acceleration / PHYSICS.tickRate / Math.max(1e-6, Math.hypot(changeX, changeZ)));
+    const scale = Math.min(1, (PLAYER.acceleration * (this.info.job === 'stuntman' ? 1 : footing.grip)) / PHYSICS.tickRate / Math.max(1e-6, Math.hypot(changeX, changeZ)));
     const jumps = jump && !this.work && this.grounded;
     const jumpSpeed = this.piece ? PLAYER.loadedJumpSpeed : PLAYER.jumpSpeed;
     this.body.setLinvel(
       { x: velocity.x + changeX * scale, y: jumps ? jumpSpeed : velocity.y, z: velocity.z + changeZ * scale },
       true,
     );
+  }
+
+  /** Sol en mousse : on repart presque aussi vite qu'on est arrivé. */
+  private bounce(): void {
+    const { x, y, z } = this.body.linvel();
+    const hasLanded = this.grounded && this.lastFall < -MONDAY.minBounceSpeed && y > this.lastFall * 0.5;
+    if (hasLanded) this.body.setLinvel({ x, y: Math.min(MAX_BOUNCE, -this.lastFall * MONDAY.bounce), z }, true);
+    this.lastFall = hasLanded ? 0 : y;
   }
 
   /** Place la pièce portée : au-dessus de la tête, ou tendue entre deux porteurs. */
@@ -264,7 +310,7 @@ export class Person {
     if (!this.piece) return pace;
     if (this.partner) return [this, this.partner].some(({ info }) => info.job === 'bouncer') ? JOB_POWERS.bouncerDuo : CARRY.duoSpeed;
     const { soloSpeed, canShare } = ITEMS[this.piece.item];
-    return this.info.job === 'strongman' && canShare ? JOB_POWERS.strongmanCarry : soloSpeed * pace;
+    return (this.info.job === 'strongman' && canShare ? JOB_POWERS.strongmanCarry : soloSpeed * pace) * this.footing.carry;
   }
 
   /** Rappel élastique entre deux porteurs : celui qui traîne se fait tirer, mais jamais pousser dans le vide. */

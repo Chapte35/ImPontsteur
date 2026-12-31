@@ -64,6 +64,12 @@ const BURSTS: Record<FxKind, Burst> = {
   jukebox: { count: 12, colors: ['#f78fb3', '#2e86ab', '#f5c400'], speed: 1.6, lift: 4, size: 0.12, duration: 1, gravity: 1, shake: 0 },
   poof: { count: 16, colors: ['#ffffff', '#e8e2d4', '#cfc8b8'], speed: 2.2, lift: 2.4, size: 0.24, duration: 0.7, gravity: 1, shake: 0 },
   party: { count: 26, colors: ['#f5c400', '#e4572e', '#2e86ab', '#6bab5a', '#f78fb3'], speed: 3, lift: 6.5, size: 0.1, duration: 1.4, gravity: 7, shake: 0 },
+  ring: { count: 0, colors: [], speed: 0, lift: 0, size: 0, duration: 0, gravity: 0, shake: 0 },
+  gull: { count: 7, colors: ['#ffffff', '#aab7c0'], speed: 1.6, lift: 1.5, size: 0.11, duration: 1.6, gravity: 1.2, shake: 0 },
+  hook: { count: 12, colors: ['#8a939b', '#f0b429'], speed: 1.8, lift: 1.4, size: 0.09, duration: 0.5, gravity: 7, shake: 0.05 },
+  flash: { count: 26, colors: ['#ffffff', '#fff6c8'], speed: 5, lift: 3, size: 0.16, duration: 0.35, gravity: 0, shake: 0 },
+  bounce: { count: 8, colors: ['#f78fb3', '#ffffff'], speed: 2, lift: 1.5, size: 0.12, duration: 0.5, gravity: 4, shake: 0 },
+  teleport: { count: 70, colors: ['#9b5de5', '#f78fb3', '#ffffff'], speed: 4, lift: 6, size: 0.18, duration: 1.2, gravity: 2, shake: 0.2 },
   cheer: { count: 90, colors: ['#f5c400', '#e4572e', '#2e86ab', '#6bab5a', '#f78fb3'], speed: 6, lift: 9, size: 0.16, duration: 2.6, gravity: 5, shake: 0 },
 };
 
@@ -85,7 +91,7 @@ export function Effects() {
       const origin = new Vector3(at.x, at.y + 0.25, at.z);
       const distance = camera.position.distanceTo(origin);
       // Une corne s'entend de partout : c'est même tout l'intérêt.
-      sounds.play(kind, kind === 'horn' ? 0.8 : Math.max(0, 1 - distance / HEARING_DISTANCE));
+      sounds.play(kind, kind === 'horn' || kind === 'ring' ? 0.8 : Math.max(0, 1 - distance / HEARING_DISTANCE));
       if (burst.shake >= RUMBLE_FROM && distance < 30) rumble(burst.shake);
       live.shake = Math.max(live.shake, burst.shake * Math.max(0.25, 1 - distance / 40));
       for (let i = 0; i < burst.count; i++) {

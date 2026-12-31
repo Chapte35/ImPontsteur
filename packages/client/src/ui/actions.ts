@@ -1,4 +1,5 @@
 import { send } from '../game/connection';
+import { pressShutter } from '../game/shutter';
 import { useGameStore } from '../game/store';
 import type { Menu } from '../game/store';
 import type { Action } from '../game/settings';
@@ -15,6 +16,13 @@ export const TAP_ACTIONS: Partial<Record<Action, () => void>> = {
   ready: () => send({ type: 'ready' }),
   view: () => useGameStore.setState((state) => ({ isCinematic: !state.isCinematic })),
   mute: () => useGameStore.setState((state) => ({ isMuted: !state.isMuted })),
+  photo: () => {
+    if (useGameStore.getState().me.canPhotograph) pressShutter();
+  },
+  match: () => {
+    if (useGameStore.getState().game.phase === 'lobby') toggleMenu('match');
+  },
+  career: () => toggleMenu('career'),
   help: () => toggleMenu('help'),
   settings: () => toggleMenu('settings'),
 };

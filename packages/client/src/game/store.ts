@@ -1,11 +1,12 @@
-import { JOBS } from '@pont/shared';
-import type { EntityInfo, GameState, JobStats, PrivateState } from '@pont/shared';
+import { DEFAULT_MATCH_SETTINGS, JOBS } from '@pont/shared';
+import type { Career, EntityInfo, GameState, JobStats, Photo, PrivateState } from '@pont/shared';
 import { create } from 'zustand';
 
 /** Fenêtre ouverte par-dessus le jeu. */
-export type Menu = 'help' | 'settings';
+export type Menu = 'help' | 'settings' | 'match' | 'career';
 
-export type Connection = 'idle' | 'connecting' | 'playing';
+/** `resuming` : coupure en pleine partie, on tente de reprendre sa place. */
+export type Connection = 'idle' | 'connecting' | 'playing' | 'resuming';
 
 export interface Message {
   id: number;
@@ -19,6 +20,9 @@ interface GameStore {
   playerId: string | null;
   game: GameState;
   me: PrivateState;
+  career: Career | null;
+  /** Album du jour, reçu au moment du vote. */
+  photos: Photo[];
   entities: EntityInfo[];
   timeLeft: number | null;
   notices: Message[];
@@ -40,6 +44,11 @@ const INITIAL: GameStore = {
     size: 'medium',
     sizeChoice: 'auto',
     practiceRole: 'random',
+    settings: DEFAULT_MATCH_SETTINGS,
+    blueprintChoice: 'random',
+    biomeChoice: 'random',
+    mondayRules: [],
+    isPhoneRinging: false,
     day: 1,
     convoys: [],
     jobStats: Object.fromEntries(JOBS.map(({ id }) => [id, { picks: 0, wins: 0 }])) as JobStats,
@@ -59,6 +68,7 @@ const INITIAL: GameStore = {
     plansHidden: false,
     voted: [],
     debrief: null,
+    clue: null,
     result: null,
   },
   me: {
@@ -79,7 +89,16 @@ const INITIAL: GameStore = {
     swimSeconds: 0,
     drinks: 0,
     highSeconds: 0,
+    objective: null,
+    perkChoices: [],
+    perks: [],
+    call: null,
+    gift: null,
+    canPhotograph: false,
+    crane: null,
   },
+  career: null,
+  photos: [],
   entities: [],
   timeLeft: null,
   notices: [],

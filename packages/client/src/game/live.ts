@@ -1,4 +1,4 @@
-import type { FxKind, Pose, Vec3 } from '@pont/shared';
+import type { CraneFrame, FxKind, Pose, Vec3 } from '@pont/shared';
 
 /** Valeurs lues à chaque image par la scène 3D, sans jamais déclencher de rendu React. */
 export const live = {
@@ -9,9 +9,9 @@ export const live = {
   wind: 0,
   /** Hauteur des piles, de 0 (sous l'eau) à 1 (en place). */
   piers: [] as number[],
-  /** Ouverture du pont-levis et avancée de la grue, de 0 à 1. */
+  /** Ouverture du pont-levis, de 0 à 1. */
   lift: 0,
-  crane: 0,
+  crane: null as CraneFrame | null,
   /** Bras de fer, de -1 (gauche) à 1 (droite), null hors combat. */
   duel: null as number | null,
   cannonPower: null as number | null,

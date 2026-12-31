@@ -1,10 +1,11 @@
-import { MATCH } from '@pont/shared';
+import { MATCH, PHOTO } from '@pont/shared';
 import { useState } from 'react';
 import { send } from '../game/connection';
 import { useGameStore } from '../game/store';
 
 export function VotePanel() {
-  const { people, voted, debrief, crossings } = useGameStore((state) => state.game);
+  const { people, voted, debrief, clue, crossings } = useGameStore((state) => state.game);
+  const photos = useGameStore((state) => state.photos);
   const playerId = useGameStore((state) => state.playerId);
   const [choice, setChoice] = useState<string | null | undefined>(undefined);
   const suspects = people.filter((person) => !person.npc);
@@ -19,6 +20,17 @@ export function VotePanel() {
     <section className="panel">
       <h2 data-success={success}>{success ? 'Ça passe !' : 'Plouf.'}</h2>
       <p>{debrief}</p>
+      {clue && <p className="clue">{clue}</p>}
+      {photos.length > 0 && (
+        <ul className="album">
+          {photos.map(({ by, caption, image }) => (
+            <li key={by}>
+              <img src={image} alt={`Photo prise par ${by}`} width={PHOTO.width} height={PHOTO.height} />
+              {by}, {caption}
+            </li>
+          ))}
+        </ul>
+      )}
       {suspects.length < MATCH.minPlayersForImpostor ? (
         <p>Pas de vote à moins de {MATCH.minPlayersForImpostor} joueurs. La journée suivante arrive.</p>
       ) : (

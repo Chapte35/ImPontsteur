@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { BufferAttribute, BufferGeometry } from 'three';
-import { CAVITY, HAT_SEAT, tuckHair } from '../src/scene/hats';
+import { HAT_SEAT, cavityOf, tuckHair } from '../src/scene/hats';
 import type { HatId } from '../src/scene/hats';
 
 const WORKERS = new URL('../public/models/workers/', import.meta.url);
@@ -57,7 +57,7 @@ function* surfacePoints(geometry: BufferGeometry): Generator<[number, number, nu
 for (const file of readdirSync(WORKERS)) {
   for (const hat of ['helmet', 'toque'] as const satisfies readonly HatId[]) {
     test(`${file} : aucun cheveu ne traverse le couvre-chef (${hat})`, () => {
-      const { radius, height } = CAVITY[hat];
+      const { radius, height } = cavityOf(hat);
       let worst = 0;
       for (const [x, y, z] of surfacePoints(tuckHair(readHead(file), hat))) {
         const rise = y - HAT_SEAT.y;

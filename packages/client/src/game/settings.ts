@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { PAD_BINDINGS, useDevice } from '../input/gamepad';
+import { TOUCH_LABELS } from '../input/touch';
+import type { QualityChoice } from './quality';
 
 /** Tout ce qui se reconfigure. L'ordre est celui de l'écran de réglages. */
 export const ACTIONS = [
@@ -13,10 +15,13 @@ export const ACTIONS = [
   { id: 'inspect', label: 'Inspecter', code: 'KeyF' },
   { id: 'ability', label: 'Pouvoir du métier', code: 'KeyR' },
   { id: 'emote', label: 'Fêter', code: 'KeyV' },
+  { id: 'photo', label: 'Prendre la photo du jour', code: 'KeyX' },
   { id: 'sabotage', label: 'Saboter', code: 'KeyQ' },
   { id: 'ready', label: 'Je suis prêt', code: 'KeyT' },
   { id: 'view', label: 'Changer de vue (test)', code: 'KeyC' },
   { id: 'mute', label: 'Couper le son', code: 'Semicolon' },
+  { id: 'match', label: 'Menu de partie (au camp)', code: 'KeyP' },
+  { id: 'career', label: 'Mon CV et mes chapeaux', code: 'KeyI' },
   { id: 'help', label: 'Guide', code: 'KeyH' },
   { id: 'settings', label: 'Réglages', code: 'KeyO' },
 ] as const;
@@ -31,9 +36,17 @@ export interface Settings {
   /** Multiplicateur, 1 par défaut. */
   sensitivity: number;
   isLookInverted: boolean;
+  quality: QualityChoice;
   /** Codes physiques (event.code) : la disposition du clavier ne change rien. */
   bindings: Bindings;
 }
+
+export const QUALITIES: ReadonlyArray<{ id: QualityChoice; label: string }> = [
+  { id: 'auto', label: 'Automatique' },
+  { id: 'high', label: 'Belle' },
+  { id: 'medium', label: 'Moyenne' },
+  { id: 'low', label: 'Légère' },
+];
 
 export const SENSITIVITY = { min: 0.2, max: 3 } as const;
 
@@ -42,6 +55,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ambience: 0.5,
   sensitivity: 1,
   isLookInverted: false,
+  quality: 'auto',
   bindings: Object.fromEntries(ACTIONS.map(({ id, code }) => [id, code])) as Bindings,
 };
 
@@ -64,6 +78,7 @@ function load(): Settings {
       ambience: within(saved.ambience, 0, 1, DEFAULT_SETTINGS.ambience),
       sensitivity: within(saved.sensitivity, SENSITIVITY.min, SENSITIVITY.max, DEFAULT_SETTINGS.sensitivity),
       isLookInverted: saved.isLookInverted === true,
+      quality: QUALITIES.find(({ id }) => id === saved.quality)?.id ?? DEFAULT_SETTINGS.quality,
       bindings,
     };
   } catch {
@@ -83,7 +98,7 @@ useSettings.subscribe((settings) => {
 
 /** Touches déjà prises par le salon, la boutique et le vote. */
 const isReserved = (code: string): boolean =>
-  /^(Digit|Numpad|F\d)/.test(code) || ['Escape', 'Tab', 'KeyB', 'KeyN', 'KeyP', 'KeyI', 'KeyJ', 'KeyL', 'MetaLeft', 'MetaRight'].includes(code);
+  /^(Digit|Numpad|F\d)/.test(code) || ['Escape', 'Tab', 'KeyB', 'KeyN', 'MetaLeft', 'MetaRight'].includes(code);
 
 /** Attribue une touche. Si une autre action l'avait, elles échangent. Retourne false si la touche est réservée. */
 export function bind(action: Action, code: string): boolean {
@@ -135,11 +150,14 @@ export function labelOf(code: string, layout: ReadonlyMap<string, string> | null
   return label.length === 1 ? label.toUpperCase() : label;
 }
 
-/** Ce qui est écrit sur la touche d'une action, sur le clavier ou la manette de ce joueur. */
+/** Ce qui est écrit sur la touche d'une action, sur le clavier, la manette ou l'écran de ce joueur. */
 export function useKeyLabels(): Record<Action, string> {
   const bindings = useSettings((state) => state.bindings);
   const layout = useLayout((state) => state.labels);
-  const isPad = useDevice((state) => state.device === 'gamepad');
-  const label = (id: Action): string => (isPad ? PAD_BINDINGS[id]?.label : undefined) ?? labelOf(bindings[id], layout);
+  const device = useDevice((state) => state.device);
+  const label = (id: Action): string => {
+    const special = device === 'gamepad' ? PAD_BINDINGS[id]?.label : device === 'touch' ? TOUCH_LABELS[id] : undefined;
+    return special ?? labelOf(bindings[id], layout);
+  };
   return Object.fromEntries(ACTIONS.map(({ id }) => [id, label(id)])) as Record<Action, string>;
 }

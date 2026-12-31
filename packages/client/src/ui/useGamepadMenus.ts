@@ -85,7 +85,7 @@ export function useGamepadMenus(): void {
       const { connection, menu } = useGameStore.getState();
       for (const [action, run] of Object.entries(TAP_ACTIONS) as Array<[Action, () => void]>) {
         const binding = PAD_BINDINGS[action];
-        const isMenuKey = action === 'help' || action === 'settings';
+        const isMenuKey = action === 'help' || action === 'settings' || action === 'match' || action === 'career';
         if (!binding || !fires(pad, binding.button, now)) continue;
         if (isMenuKey || (connection === 'playing' && !menu)) run();
       }
@@ -95,11 +95,9 @@ export function useGamepadMenus(): void {
 
     const backToKeyboard = (): void => setDevice('keyboard');
     window.addEventListener('keydown', backToKeyboard);
-    window.addEventListener('mousedown', backToKeyboard);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener('keydown', backToKeyboard);
-      window.removeEventListener('mousedown', backToKeyboard);
     };
   }, []);
 }

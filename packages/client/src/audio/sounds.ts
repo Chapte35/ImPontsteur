@@ -171,6 +171,28 @@ class SoundBoard {
       case 'splash':
         this.burst(1100, 0.8, 0.8 * volume, 300);
         break;
+      case 'ring':
+        // Une vraie sonnerie de téléphone fixe. Les plus jeunes demanderont.
+        [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35].forEach((delay, i) => this.tone(i % 2 ? 1480 : 1170, i % 2 ? 1480 : 1170, 0.06, 0.3 * volume, 'square', delay));
+        break;
+      case 'gull':
+        [0, 0.22, 0.4].forEach((delay, i) => this.tone(1250 * jitter - i * 90, 760, 0.2, 0.35 * volume, 'sawtooth', delay));
+        break;
+      case 'hook':
+        this.tone(900 * jitter, 620, 0.1, 0.4 * volume, 'square');
+        this.burst(2400, 0.08, 0.5 * volume);
+        break;
+      case 'flash':
+        this.burst(6000, 0.05, 0.6 * volume);
+        this.tone(2400, 3400, 0.35, 0.12 * volume, 'sine', 0.05);
+        break;
+      case 'bounce':
+        this.tone(140, 420, 0.18, 0.4 * volume, 'sine');
+        break;
+      case 'teleport':
+        this.tone(200, 1600, 0.35, 0.35 * volume, 'triangle');
+        this.tone(1600, 300, 0.3, 0.25 * volume, 'sine', 0.3);
+        break;
       case 'cheer':
         [523, 659, 784, 1047].forEach((note, i) => this.tone(note, note, 0.25, 0.3 * volume, 'triangle', i * 0.11));
         break;

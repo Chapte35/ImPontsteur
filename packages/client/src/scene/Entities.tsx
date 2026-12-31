@@ -9,6 +9,7 @@ import { BoatModel } from './BoatModel';
 import { PieceMesh } from './BridgeParts';
 import { Prop } from './models';
 import { PersonModel } from './PersonModel';
+import { SeagullModel } from './SeagullModel';
 import { VehicleModel } from './VehicleModel';
 
 export function Entities() {
@@ -49,6 +50,8 @@ function EntityModel({ entity }: { entity: EntityInfo }) {
       return <VehicleModel vehicle={entity.vehicle} />;
     case 'boat':
       return <BoatModel />;
+    case 'seagull':
+      return <SeagullModel />;
     case 'piece':
       return <PieceMesh item={entity.item} size={entity.size} />;
   }

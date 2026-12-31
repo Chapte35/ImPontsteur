@@ -1,75 +1,57 @@
-import { BLUEPRINTS, BRIDGE_SIZES, JOBS, MATCH, NETWORK, getBiome } from '@pont/shared';
-import type { PracticeRole } from '@pont/shared';
+import { BLUEPRINTS, BRIDGE_SIZES, JOBS, MATCH, MATCH_OPTIONS, getBiome } from '@pont/shared';
+import { useState } from 'react';
+import { openMenu } from './actions';
 import { PickRate } from './PickRate';
 import { send } from '../game/connection';
 import { useKeyLabels } from '../game/settings';
 import { useGameStore } from '../game/store';
+import { useIsTouch } from './useTouchScreen';
 
-const PRACTICE_LABELS: Record<PracticeRole, string> = {
-  random: 'au hasard',
-  impostor: 'je suis l’imposteur',
-  builder: 'je suis honnête',
-};
-
-/** Préparation de la partie. Tout se fait aussi au clavier, la souris étant souvent capturée. */
+/** Au camp : résumé de la partie et choix du métier. Le reste est dans le menu de partie. */
 export function LobbyPanel() {
-  const { people, jobStats, blueprint: blueprintId, biome: biomeId, size, sizeChoice, practiceRole } = useGameStore((state) => state.game);
-  const { ability } = useKeyLabels();
-  const biome = getBiome(biomeId);
+  const { people, jobStats, blueprint: blueprintId, biome: biomeId, size, settings } = useGameStore((state) => state.game);
+  const { ability, match: matchKey, career: careerKey } = useKeyLabels();
+  const mode = MATCH_OPTIONS.mode.choices.find(({ id }) => id === settings.mode);
   const playerId = useGameStore((state) => state.playerId);
   const me = people.find((person) => person.id === playerId);
   const blueprint = BLUEPRINTS.find((item) => item.id === blueprintId);
   const bots = people.filter((person) => person.bot).length;
   const humans = people.filter((person) => !person.npc && !person.bot).length;
   const total = bots + humans;
+  // Sur un petit écran, le panneau cacherait le camp : il s'ouvre à la demande.
+  const isTouch = useIsTouch();
+  const [isOpen, setIsOpen] = useState(false);
+  if (isTouch && !isOpen) {
+    return (
+      <button type="button" className="drawer-button" onClick={() => setIsOpen(true)}>
+        Métier et partie
+      </button>
+    );
+  }
   return (
     <aside className="lobby">
-      <h2>Le chantier</h2>
-      <button type="button" className="setting" onClick={() => send({ type: 'nextBlueprint' })}>
-        <kbd>P</kbd>
-        <span>
-          <strong>{blueprint?.name}</strong>
-          {blueprint?.tagline}
-        </span>
-      </button>
-      <button type="button" className="setting" onClick={() => send({ type: 'nextBiome' })}>
-        <kbd>J</kbd>
-        <span>
-          <strong>{biome.name}</strong>
-          {biome.tagline}
-        </span>
-      </button>
-      <button type="button" className="setting" onClick={() => send({ type: 'nextSize' })}>
-        <kbd>L</kbd>
-        <span>
-          <strong>
-            Pont {BRIDGE_SIZES[size].name}, {BRIDGE_SIZES[size].spans} travées
-          </strong>
-          {sizeChoice === 'auto' ? 'Suit le nombre de joueurs' : 'Longueur imposée'}
-        </span>
-      </button>
-      <div className="setting">
-        <button type="button" aria-label="Ajouter un bot" disabled={total >= NETWORK.maxPlayers} onClick={() => send({ type: 'addBot' })}>
-          <kbd>B</kbd>
+      {isTouch && (
+        <button type="button" className="drawer-close" onClick={() => setIsOpen(false)}>
+          Fermer
         </button>
-        <button type="button" aria-label="Retirer un bot" disabled={bots === 0} onClick={() => send({ type: 'removeBot' })}>
-          <kbd>N</kbd>
+      )}
+      <h2>La partie</h2>
+      <p className="summary">
+        <strong>{mode?.name}</strong>
+        {blueprint?.name}, {getBiome(biomeId).name.toLowerCase()}, {BRIDGE_SIZES[size].spans} travées, {bots} bot{bots > 1 ? 's' : ''}
+      </p>
+      <div className="lobby-buttons">
+        <button type="button" className="primary" onClick={() => openMenu('match')}>
+          Régler la partie {!isTouch && <kbd>{matchKey}</kbd>}
         </button>
-        <span>
-          <strong>
-            {bots} bot{bots > 1 ? 's' : ''}
-          </strong>
-          B en ajoute un, N en retire un
-        </span>
+        <button type="button" onClick={() => openMenu('career')}>
+          Mon CV {!isTouch && <kbd>{careerKey}</kbd>}
+        </button>
       </div>
-      {humans === 1 && bots > 0 && (
-        <button type="button" className="setting" onClick={() => send({ type: 'nextPracticeRole' })}>
-          <kbd>I</kbd>
-          <span>
-            <strong>Mon camp : {PRACTICE_LABELS[practiceRole]}</strong>
-            Seulement quand tu joues seul avec des bots
-          </span>
-        </button>
+      {total < MATCH.minPlayersForImpostor && (
+        <p>
+          Encore {MATCH.minPlayersForImpostor - total} pour avoir un imposteur. {!isTouch && 'B ajoute un bot, N en retire un.'}
+        </p>
       )}
       <h2>Ton métier</h2>
       <ol className="jobs">
@@ -86,7 +68,7 @@ export function LobbyPanel() {
                   <>
                     {job.passive}
                     <em>
-                      Pouvoir ({ability}), {job.ability.name} : {job.ability.description}
+                      Pouvoir{!isTouch && ` (${ability})`}, {job.ability.name} : {job.ability.description}
                     </em>
                   </>
                 )}
@@ -95,9 +77,6 @@ export function LobbyPanel() {
           </li>
         ))}
       </ol>
-      {total < MATCH.minPlayersForImpostor && (
-        <p>Encore {MATCH.minPlayersForImpostor - total} pour avoir un imposteur.</p>
-      )}
     </aside>
   );
 }

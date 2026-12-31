@@ -4,6 +4,12 @@ import type { BufferGeometry } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HALF_TURN, box, cycle, paint, post, range, rod } from './geometry-kit';
 
+/**
+ * Recul des détails par rapport au bout d'une pièce. Deux faces de couleurs différentes au même endroit
+ * scintillent dès qu'on s'éloigne : `coplanar.test.ts` vérifie qu'il n'y en a aucune.
+ */
+const INSET = 0.02;
+
 /** Poutre métallique en I, avec raidisseurs. */
 function steelGirder({ x, y, z }: Vec3): BufferGeometry[] {
   const flange = y * 0.2;
@@ -13,7 +19,7 @@ function steelGirder({ x, y, z }: Vec3): BufferGeometry[] {
     box([x, flange, z], '#b04428', [0, (flange - y) / 2, 0]),
     box([x, y - flange * 2, z * 0.24], '#a23c23'),
     ...range(ribs + 1).map((i) =>
-      box([0.08, y - flange * 2, z * 0.86], '#d65f3b', [-x / 2 + 0.04 + (i * (x - 0.08)) / ribs, 0, 0]),
+      box([0.08, y - flange, z * 0.86], '#d65f3b', [-x / 2 + 0.04 + INSET + (i * (x - 0.08 - INSET * 2)) / ribs, 0, 0]),
     ),
   ];
 }
@@ -42,7 +48,7 @@ function steelTruss({ x, y, z }: Vec3): BufferGeometry[] {
   return [
     box([x, bar, z], '#f0b429', [0, (y - bar) / 2, 0]),
     box([x, bar, z], '#dba01f', [0, (bar - y) / 2, 0]),
-    ...range(cells + 1).map((i) => box([bar, y - bar, z * 0.9], '#e5a925', [-x / 2 + bar / 2 + i * cell, 0, 0])),
+    ...range(cells + 1).map((i) => box([bar, y - bar * 2, z * 0.9], '#e5a925', [-x / 2 + bar / 2 + i * cell, 0, 0])),
     ...range(cells).map((i) =>
       box([Math.hypot(cell, y - bar), bar * 0.8, z * 0.6], '#c98e17', [-x / 2 + bar / 2 + (i + 0.5) * cell, 0, 0], i % 2 ? angle : -angle),
     ),
@@ -59,8 +65,8 @@ function pylon(size: Vec3): BufferGeometry[] {
     ...range(bands).map((i) =>
       box([length / bands, width * 0.72, width * 0.72], i % 2 ? '#f4f1e8' : '#d8402a', [-length / 2 + (length / bands) * (i + 0.5), 0, 0]),
     ),
-    box([0.35, width * 1.5, width * 1.5], '#5d6872', [-length / 2 + 0.17, 0, 0]),
-    box([0.3, width * 1.15, width * 1.15], '#39444d', [length / 2 - 0.15, 0, 0]),
+    box([0.35, width * 1.5, width * 1.5], '#5d6872', [-length / 2 + 0.17 - INSET, 0, 0]),
+    box([0.3, width * 1.15, width * 1.15], '#39444d', [length / 2 - 0.15 + INSET, 0, 0]),
   ];
   return isStanding ? parts.map((part) => part.rotateZ(HALF_TURN)) : parts;
 }
@@ -72,7 +78,7 @@ function cableReel({ y, z }: Vec3): BufferGeometry[] {
 
 /** Longeron fin : le vrai câble porteur est dessiné par SuspensionCables. */
 function cable({ x }: Vec3): BufferGeometry[] {
-  return [rod(0.11, x, '#4b5966'), ...range(Math.round(x / 2) + 1).map((i) => rod(0.16, 0.14, '#7d8c99', [-x / 2 + 0.07 + i * ((x - 0.14) / Math.round(x / 2)), 0, 0]))];
+  return [rod(0.11, x, '#4b5966'), ...range(Math.round(x / 2) + 1).map((i) => rod(0.16, 0.14, '#7d8c99', [-x / 2 + 0.07 + INSET + i * ((x - 0.14 - INSET * 2) / Math.round(x / 2)), 0, 0]))];
 }
 
 function stay({ x, y }: Vec3): BufferGeometry[] {
@@ -189,7 +195,7 @@ function container({ x, y, z }: Vec3): BufferGeometry[] {
   const ribs = Math.round(x / 0.42);
   const depth = z * 2.1;
   return [
-    box([x, y * 1.25, depth], '#d9822b'),
+    box([x - INSET * 4, y * 1.25, depth], '#d9822b'),
     ...range(ribs).map((i) => box([0.12, y * 1.1, depth + 0.08], '#c06f1f', [-x / 2 + (x / ribs) * (i + 0.5), 0, 0])),
     ...[-1, 1].map((side) => box([0.16, y * 1.35, depth + 0.12], '#39444d', [(side * (x - 0.16)) / 2, 0, 0])),
     ...[-1, 1].map((side) => paint(new TorusGeometry(0.13, 0.04, 6, 10), '#39444d', [side * x * 0.3, y * 0.72, 0])),
@@ -200,7 +206,7 @@ function concreteDeck({ x, y, z }: Vec3): BufferGeometry[] {
   return [
     box([x - 0.03, y, z], '#b7b9b8'),
     ...range(3).map((i) => box([0.05, y + 0.012, z - 0.3], '#9da09f', [-x / 3 + (i * x) / 3, 0, 0])),
-    ...[-1, 1].map((side) => box([x - 0.03, y + 0.02, 0.16], '#f0b429', [0, 0, side * (z / 2 - 0.12)])),
+    ...[-1, 1].map((side) => box([x - 0.03 - INSET * 2, y + 0.02, 0.16], '#f0b429', [0, 0, side * (z / 2 - 0.12)])),
   ];
 }
 
@@ -209,7 +215,7 @@ function guardRail({ x, y, z }: Vec3): BufferGeometry[] {
   return [
     box([x, y * 0.22, z * 0.5], '#cdd6dc', [0, y * 0.3, 0]),
     box([x, y * 0.22, z * 0.5], '#b9c4cc', [0, y * 0.02, 0]),
-    ...range(posts + 1).map((i) => box([0.12, y, z * 0.7], '#7f8f9c', [-x / 2 + 0.06 + (i * (x - 0.12)) / posts, 0, 0])),
+    ...range(posts + 1).map((i) => box([0.12, y, z * 0.7], '#7f8f9c', [-x / 2 + 0.06 + INSET + (i * (x - 0.12 - INSET * 2)) / posts, 0, 0])),
   ];
 }
 

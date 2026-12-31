@@ -4,6 +4,12 @@ import { sounds } from '../audio/sounds';
 import { connect } from '../game/connection';
 import { useGameStore } from '../game/store';
 import { MenuButtons } from './Menus';
+import { PatchNotes } from './PatchNotes';
+import { goFullscreen, useIsTouch } from './useTouchScreen';
+
+/** Captures du jeu dans `public/welcome`, prises pendant que des bots travaillaient. */
+const VIEWS = ['prairie', 'nuit', 'cerisiers'] as const;
+const pickView = (): string => VIEWS[Math.floor(Math.random() * VIEWS.length)] ?? VIEWS[0];
 
 const NAME_KEY = 'pont-imposteur:nom';
 
@@ -25,6 +31,8 @@ function rememberName(name: string): void {
 
 export function JoinScreen() {
   const [name, setName] = useState(rememberedName);
+  const [view] = useState(pickView);
+  const isTouch = useIsTouch();
   const error = useGameStore((state) => state.error);
   const isConnecting = useGameStore((state) => state.connection === 'connecting');
 
@@ -32,21 +40,24 @@ export function JoinScreen() {
     event.preventDefault();
     if (!name.trim()) return;
     sounds.start();
+    void goFullscreen();
     rememberName(name.trim());
     connect(name.trim());
   };
 
   return (
-    <main className="join">
-      <form onSubmit={handleSubmit}>
+    <main className="join" style={{ backgroundImage: `url(/welcome/${view}.jpg)` }}>
+      <header className="hero">
         <h1>Pont Imposteur</h1>
-        <p>Trois jours, un pont, un château à livrer. Et à partir de trois joueurs, un traître parmi vous.</p>
+        <p>Trois jours, un pont, trois convois à livrer. Et à partir de trois joueurs, un traître parmi vous.</p>
+      </header>
+      <form onSubmit={handleSubmit}>
         <label htmlFor="name">Ton nom sur le chantier</label>
         <input
           id="name"
           value={name}
           maxLength={16}
-          autoFocus
+          autoFocus={!isTouch}
           autoComplete="off"
           onChange={(event) => setName(event.target.value)}
         />
@@ -56,6 +67,7 @@ export function JoinScreen() {
         {error && <p role="alert">{error}</p>}
         <MenuButtons />
       </form>
+      <PatchNotes />
     </main>
   );
 }

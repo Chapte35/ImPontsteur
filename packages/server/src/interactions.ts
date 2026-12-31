@@ -11,6 +11,8 @@ export type UseTarget =
   | { type: 'saw'; id: string }
   | { type: 'mixer'; id: string }
   | { type: 'machine'; station: StationDef }
+  | { type: 'crane'; station: StationDef }
+  | { type: 'phone'; station: StationDef }
   | { type: 'rescue'; id: string; swimmer: Person }
   | { type: 'chop'; index: number }
   | { type: 'help'; carrier: Person }
@@ -36,6 +38,9 @@ export interface Surroundings {
   /** Il reste une pile à remonter. */
   hasSunkenPier: boolean;
   plansHidden: boolean;
+  isPhoneRinging: boolean;
+  /** Occupée, la grue n'a plus besoin de grutier, mais de quelqu'un à l'élingue. */
+  crane: { operator: Person | null } | null;
 }
 
 export const NO_TARGETS: Targets = { use: null, inspect: null, sabotage: null, hint: null };
@@ -103,7 +108,7 @@ export const nearestBolted = (person: Person, bridge: Bridge): JointState | null
 /** Ce que cette personne peut faire, ici et maintenant. Seule source de vérité des actions et des invites. */
 export function findTargets(person: Person, surroundings: Surroundings): Targets {
   const { bridge } = surroundings;
-  if (person.info.suspended || person.isAnchored || person.seat !== null || person.stunSeconds > 0 || person.swimSeconds > 0) return NO_TARGETS;
+  if (person.info.suspended || person.isAnchored || person.stance !== null || person.seat !== null || person.stunSeconds > 0 || person.swimSeconds > 0) return NO_TARGETS;
   const closest = jointFinder(person.position, bridge);
   if (person.piece) {
     // En pleine chute, c'est trop tard pour poser quoi que ce soit.
@@ -169,7 +174,7 @@ function findCarryingTargets(
 
 function findHandsFreeUse(
   person: Person,
-  { people, bridge, yard, day, hasSunkenPier }: Surroundings,
+  { people, bridge, yard, day, hasSunkenPier, isPhoneRinging, crane }: Surroundings,
   closest: ClosestJoint,
 ): Pick<Targets, 'use' | 'hint'> {
   const { position } = person;
@@ -181,15 +186,20 @@ function findHandsFreeUse(
   const buoy = swimmer ? stationNear(position, bridge, 'buoy') : null;
   if (swimmer && buoy) return found({ type: 'rescue', id: buoy.id, swimmer });
 
+  const booth = isPhoneRinging ? stationNear(position, bridge, 'phone') : null;
+  if (booth) return found({ type: 'phone', station: booth });
+
   const loose = closest(needsFixing);
   if (loose && !needsBucket) return found(fixTarget(loose));
 
-  const machine = hasSunkenPier
-    ? stationNear(position, bridge, 'winch')
-    : yard.nextLift
-      ? (stationNear(position, bridge, 'crane') ?? stationNear(position, bridge, 'hook'))
-      : null;
-  if (machine) return found({ type: 'machine', station: machine });
+  const winch = hasSunkenPier ? stationNear(position, bridge, 'winch') : null;
+  if (winch) return found({ type: 'machine', station: winch });
+  // Un humain peut toujours déloger un bot : personne ne vient jouer pour regarder une IA s'amuser.
+  const isFree = crane !== null && (crane.operator === null || (crane.operator.info.bot && !person.info.bot));
+  const console = isFree ? stationNear(position, bridge, 'crane') : null;
+  if (console) return found({ type: 'crane', station: console });
+  const sling = crane?.operator ? stationNear(position, bridge, 'hook') : null;
+  if (sling) return found({ type: 'machine', station: sling });
 
   const soloCarriers = people.filter(
     (other) => other !== person && other.piece && !other.partner && ITEMS[other.piece.item].canShare,
@@ -197,7 +207,7 @@ function findHandsFreeUse(
   const carrier = nearest(soloCarriers, (other) => distance2d(position, other.position), CARRY.pickupReach + 1.5);
   if (carrier) return found({ type: 'help', carrier });
 
-  const loosePieces = [...bridge.pieces].filter((piece) => piece.mode === 'loose' && !piece.isFragment);
+  const loosePieces = [...bridge.pieces].filter((piece) => piece.mode === 'loose' && !piece.isFragment && piece.item !== 'container');
   const piece = nearest(
     loosePieces.filter((item) => Math.abs(item.body.translation().y - position.y) < 1.8),
     (item) => distanceToPiece(position, item),
@@ -229,8 +239,7 @@ function findHandsFreeUse(
 
 const MACHINE_PROMPTS: Partial<Record<StationKind, string>> = {
   winch: 'tourner le treuil (à deux, maintenir)',
-  crane: 'piloter la grue (à deux, maintenir)',
-  hook: 'guider le bloc (à deux, maintenir)',
+  hook: 'calmer le balancement (maintenir)',
   capstan: 'tenir le pont levé (à deux, maintenir)',
 };
 
@@ -250,6 +259,10 @@ export function describeUse(target: UseTarget, { level }: Bridge): string {
       return 'remplir un seau';
     case 'machine':
       return describeMachine(target.station.kind);
+    case 'crane':
+      return 'prendre les commandes de la grue';
+    case 'phone':
+      return 'DÉCROCHER';
     case 'rescue':
       return `lancer la bouée à ${target.swimmer.info.name} (maintenir)`;
     case 'chop':
@@ -284,6 +297,8 @@ export function targetIdOf(target: UseTarget | null): string | null {
     case 'rescue':
       return target.id;
     case 'machine':
+    case 'crane':
+    case 'phone':
       return target.station.id;
     case 'chop':
       return `tree-${target.index}`;

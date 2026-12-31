@@ -3,7 +3,6 @@ import {
   BUCKET_DOSES,
   CANNON_FLIGHT_SECONDS,
   CHOP,
-  CRANE,
   DECKS_PER_LOG,
   ITEMS,
   LITTER,
@@ -49,8 +48,6 @@ export class Yard {
   private readonly stock = new Map<ItemId, number>();
   private readonly shots: Array<{ slot: SlotDef; secondsLeft: number }> = [];
   private readonly fallingLogs: Array<{ piece: Piece; secondsLeft: number }> = [];
-  /** Avancée du bloc suspendu à la grue, de 0 à 1. */
-  craneProgress = 0;
   private hasTrusses = false;
   private sawSeconds = 0;
   private scatterSeconds = 0;
@@ -93,11 +90,6 @@ export class Yard {
       this.level.slots.find((slot) => slot.item === 'cable' && !inFlight.has(slot.id) && this.bridge.isAvailable(slot)) ??
       null
     );
-  }
-
-  /** Prochain bloc à gruter, null s'il n'y en a plus. */
-  get nextLift(): SlotDef | null {
-    return this.level.slots.find((slot) => slot.item === 'container' && this.bridge.isAvailable(slot)) ?? null;
   }
 
   // --- Actions ---------------------------------------------------------------------
@@ -153,23 +145,6 @@ export class Yard {
     tree.progress += DT / (CHOP.seconds * pace);
     if (tree.progress < 1) return false;
     this.fell(tree, person);
-    return true;
-  }
-
-  /** Un pas de grue. Retourne true quand le bloc est en place. */
-  hoist(hasFullCrew: boolean, near: Vec3 | null): boolean {
-    const slot = this.nextLift;
-    if (!slot) {
-      this.craneProgress = 0;
-      return false;
-    }
-    const change = hasFullCrew ? DT / CRANE.seconds : (-DT * CRANE.decay) / CRANE.seconds;
-    this.craneProgress = Math.max(0, this.craneProgress + change);
-    if (this.craneProgress < 1) return false;
-    this.craneProgress = 0;
-    this.bridge.place(this.bridge.createPiece('container', slot.center), slot);
-    this.events.fx('place', slot.center);
-    if (near) this.events.fx('crank', near);
     return true;
   }
 

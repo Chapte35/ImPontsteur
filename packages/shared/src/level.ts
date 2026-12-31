@@ -102,7 +102,7 @@ export const BLUEPRINTS: readonly Blueprint[] = [
     id: 'stone',
     name: 'L’Englouti',
     tagline: 'Des ruines sous l’eau, du mortier, de la pluie.',
-    steps: ['Remontez les piles : un joueur par treuil', 'Posez les arches', 'Remplissez un seau à la bétonnière pour maçonner'],
+    steps: ['Remontez les piles au treuil, à deux', 'Posez les arches', 'Remplissez un seau à la bétonnière pour maçonner'],
     hasPiers: true,
     isSunken: true,
     isDrawbridge: false,
@@ -126,13 +126,13 @@ export const BLUEPRINTS: readonly Blueprint[] = [
     id: 'prefab',
     name: 'Le Préfa',
     tagline: 'Trop lourd pour vous. Il y a une grue, et un manuel perdu.',
-    steps: ['À la grue : un aux commandes, un à l’élingue', 'Posez les dalles de béton à deux', 'Soudez chaque bout'],
+    steps: ['Grimpez dans la grue : visez un bloc, accrochez, posez', 'Quelqu’un à l’élingue calme le balancement', 'Soudez chaque bout'],
     hasPiers: true,
     isSunken: false,
     isDrawbridge: false,
     materials: { girder: 'container', truss: 'guardRail' },
     fixing: 'weld',
-    extraSeconds: 20,
+    extraSeconds: 60,
   },
 ];
 
@@ -173,7 +173,7 @@ export interface PileDef {
 }
 
 /** `mast` : le pied de la grue, qui ne fait que gêner le passage. */
-export type StationKind = 'winch' | 'cannon' | 'saw' | 'mixer' | 'crane' | 'hook' | 'mast' | 'capstan' | 'buoy';
+export type StationKind = 'winch' | 'cannon' | 'saw' | 'mixer' | 'crane' | 'hook' | 'mast' | 'capstan' | 'buoy' | 'phone';
 
 export interface StationDef {
   id: string;
@@ -458,6 +458,9 @@ function createSite(blueprint: Blueprint, isLong: boolean, girderLength: number,
 /** Bouée de sauvetage, présente sur tous les chantiers. */
 const BUOY: StationDef = { id: 'buoy', kind: 'buoy', position: { x: -13.1, y: 0, z: 7.9 }, size: { x: 0.35, y: 1.5, z: 0.8 } };
 
+/** Téléphone de chantier, au bord de la route, loin de tout ce qui est utile. */
+const PHONE_BOOTH: StationDef = { id: 'phone', kind: 'phone', position: { x: -31.2, y: 0, z: 4.7 }, size: { x: 0.5, y: 1.9, z: 0.5 } };
+
 /** Écarte de la route ce qui en est déjà loin, pour occuper un chantier plus large. */
 function spread<T extends { z: number }>(point: T, halfDepth: number): T {
   const extra = halfDepth - BRIDGE_SIZES.medium.halfDepth;
@@ -469,7 +472,7 @@ function spreadSite(site: SiteLayout, halfDepth: number): SiteLayout {
   const move = <T extends { position: Vec3 }>(item: T): T => ({ ...item, position: spread(item.position, halfDepth) });
   return {
     piles: site.piles.map(move),
-    stations: [...site.stations, BUOY].map(move),
+    stations: [...[...site.stations, BUOY].map(move), PHONE_BOOTH],
     trees: site.trees.map((tree) => spread(tree, halfDepth)),
     scatter: site.scatter.map((spot) => spread(spot, halfDepth)),
   };

@@ -8,6 +8,8 @@ import { TRACKS, jukebox } from '../audio/music';
 import { live, onFx } from '../game/live';
 import { useSettings } from '../game/settings';
 import { useGameStore } from '../game/store';
+import { useQuality } from '../game/useQuality';
+import { Baked } from './Baked';
 import { ANIMATIONS_URL, Prop, useModel, workerUrl } from './models';
 import { createRig } from './person-rig';
 import { useSign } from './sign';
@@ -22,30 +24,32 @@ export function Tavern() {
   return (
     <>
       <group position={[counter.x, 0, counter.z]}>
-        <mesh castShadow receiveShadow position-y={0.48}>
-          <boxGeometry args={[counter.size.x, 0.96, counter.size.z - 0.16]} />
-          <meshStandardMaterial color={WOOD} roughness={0.9} />
-        </mesh>
-        {Array.from({ length: 7 }, (_, i) => (
-          <mesh key={i} castShadow position={[-counter.size.x / 2 + 0.33 + i * 0.66, 0.46, counter.size.z / 2 - 0.05]}>
-            <boxGeometry args={[0.56, 0.8, 0.06]} />
-            <meshStandardMaterial color={i % 2 ? '#a5723c' : '#96683a'} roughness={0.9} />
+      <Baked>
+          <mesh castShadow receiveShadow position-y={0.48}>
+            <boxGeometry args={[counter.size.x, 0.96, counter.size.z - 0.16]} />
+            <meshStandardMaterial color={WOOD} roughness={0.9} />
           </mesh>
-        ))}
-        <mesh castShadow receiveShadow position-y={1.02}>
-          <boxGeometry args={[counter.size.x + 0.2, 0.12, counter.size.z + 0.1]} />
-          <meshStandardMaterial color={DARK_WOOD} roughness={0.6} />
-        </mesh>
-        <Prop name="bottle_A_brown" position={[-1.9, 1.08, -0.1]} scale={0.75} />
-        <Prop name="bottle_B_green" position={[-1.45, 1.08, 0.05]} scale={0.75} />
-        <Prop name="candle_lit" position={[1.9, 1.08, 0]} scale={0.6} />
-        <Prop name="food_stew" position={[1.2, 1.08, 0.05]} scale={0.75} />
-        {[-1, 1].map((side) => (
-          <mesh key={side} castShadow position={[side * (counter.size.x / 2 + 0.05), 1.7, -0.4]}>
-            <boxGeometry args={[0.16, 3.4, 0.16]} />
-            <meshStandardMaterial color={DARK_WOOD} roughness={0.9} />
+          {Array.from({ length: 7 }, (_, i) => (
+            <mesh key={i} castShadow position={[-counter.size.x / 2 + 0.33 + i * 0.66, 0.46, counter.size.z / 2 - 0.05]}>
+              <boxGeometry args={[0.56, 0.8, 0.06]} />
+              <meshStandardMaterial color={i % 2 ? '#a5723c' : '#96683a'} roughness={0.9} />
+            </mesh>
+          ))}
+          <mesh castShadow receiveShadow position-y={1.02}>
+            <boxGeometry args={[counter.size.x + 0.2, 0.12, counter.size.z + 0.1]} />
+            <meshStandardMaterial color={DARK_WOOD} roughness={0.6} />
           </mesh>
-        ))}
+          <Prop name="bottle_A_brown" position={[-1.9, 1.08, -0.1]} scale={0.75} />
+          <Prop name="bottle_B_green" position={[-1.45, 1.08, 0.05]} scale={0.75} />
+          <Prop name="candle_lit" position={[1.9, 1.08, 0]} scale={0.6} />
+          <Prop name="food_stew" position={[1.2, 1.08, 0.05]} scale={0.75} />
+          {[-1, 1].map((side) => (
+            <mesh key={side} castShadow position={[side * (counter.size.x / 2 + 0.05), 1.7, -0.4]}>
+              <boxGeometry args={[0.16, 3.4, 0.16]} />
+              <meshStandardMaterial color={DARK_WOOD} roughness={0.9} />
+            </mesh>
+          ))}
+      </Baked>
         <mesh castShadow position={[0, 3.35, -0.4]}>
           <boxGeometry args={[4.2, 1.4, 0.14]} />
           {/* Une matière par face : rien n'est posé par-dessus, donc rien ne scintille. */}
@@ -57,14 +61,18 @@ export function Tavern() {
             ),
           )}
         </mesh>
-        <Garland width={counter.size.x + 0.2} />
+        <Baked>
+          <Garland width={counter.size.x + 0.2} />
+        </Baked>
         <Barkeeper />
       </group>
-      <Prop name="keg_decorated" position={[kegs.x, 0, kegs.z]} scale={0.95} />
-      <Prop name="table_long" position={[bench.x, 0, bench.z]} rotation={Math.PI / 2} />
-      <Prop name="food_burger" position={[bench.x - 1, 1, bench.z + 0.2]} scale={0.6} />
-      <Prop name="bottle_C_brown" position={[bench.x + 0.7, 1, bench.z - 0.2]} scale={0.7} />
-      <Prop name="table_small" position={[duelTable.x, 0, duelTable.z]} />
+      <Baked>
+        <Prop name="keg_decorated" position={[kegs.x, 0, kegs.z]} scale={0.95} />
+        <Prop name="table_long" position={[bench.x, 0, bench.z]} rotation={Math.PI / 2} />
+        <Prop name="food_burger" position={[bench.x - 1, 1, bench.z + 0.2]} scale={0.6} />
+        <Prop name="bottle_C_brown" position={[bench.x + 0.7, 1, bench.z - 0.2]} scale={0.7} />
+        <Prop name="table_small" position={[duelTable.x, 0, duelTable.z]} />
+      </Baked>
       <DuelGauge />
       <Jukebox />
       <FireBarrel />
@@ -197,6 +205,7 @@ const FLAMES = ['#ff7a1a', '#ffb52e', '#ffe27a'] as const;
 function FireBarrel() {
   const flames = useRef<Group>(null);
   const light = useRef<PointLight>(null);
+  const { hasLamps } = useQuality();
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
     flames.current?.children.forEach((flame, i) => {
@@ -208,29 +217,31 @@ function FireBarrel() {
   const { x, z } = FIRE_BARREL;
   return (
     <group position={[x, 0, z]}>
-      <mesh castShadow receiveShadow position-y={0.5}>
-        <cylinderGeometry args={[0.4, 0.4, 1, 12, 1, true]} />
-        <meshStandardMaterial color="#6b5348" roughness={0.6} metalness={0.4} side={2} />
-      </mesh>
-      {[0.08, 0.5, 0.94].map((y) => (
-        <mesh key={y} castShadow position-y={y} rotation-x={Math.PI / 2}>
-          <torusGeometry args={[0.41, 0.035, 6, 16]} />
-          <meshStandardMaterial color="#8f5236" roughness={0.7} metalness={0.3} />
+      <Baked>
+        <mesh castShadow receiveShadow position-y={0.5}>
+          <cylinderGeometry args={[0.4, 0.4, 1, 12, 1, true]} />
+          <meshStandardMaterial color="#6b5348" roughness={0.6} metalness={0.4} side={2} />
         </mesh>
-      ))}
-      {Array.from({ length: 6 }, (_, i) => {
-        const angle = (i / 6) * Math.PI * 2;
-        return (
-          <mesh key={i} position={[Math.cos(angle) * 0.4, 0.28 + (i % 2) * 0.1, Math.sin(angle) * 0.4]}>
-            <sphereGeometry args={[0.055, 6, 5]} />
-            <meshBasicMaterial color="#ff8a2a" />
+        {[0.08, 0.5, 0.94].map((y) => (
+          <mesh key={y} castShadow position-y={y} rotation-x={Math.PI / 2}>
+            <torusGeometry args={[0.41, 0.035, 6, 16]} />
+            <meshStandardMaterial color="#8f5236" roughness={0.7} metalness={0.3} />
           </mesh>
-        );
-      })}
-      <mesh position-y={0.82} rotation-x={-Math.PI / 2}>
-        <circleGeometry args={[0.38, 12]} />
-        <meshBasicMaterial color="#e2541a" />
-      </mesh>
+        ))}
+        {Array.from({ length: 6 }, (_, i) => {
+          const angle = (i / 6) * Math.PI * 2;
+          return (
+            <mesh key={i} position={[Math.cos(angle) * 0.4, 0.28 + (i % 2) * 0.1, Math.sin(angle) * 0.4]}>
+              <sphereGeometry args={[0.055, 6, 5]} />
+              <meshBasicMaterial color="#ff8a2a" />
+            </mesh>
+          );
+        })}
+        <mesh position-y={0.82} rotation-x={-Math.PI / 2}>
+          <circleGeometry args={[0.38, 12]} />
+          <meshBasicMaterial color="#e2541a" />
+        </mesh>
+      </Baked>
       <group ref={flames} position-y={0.85}>
         {FLAMES.map((color, i) => (
           <mesh key={color} position-y={0.5 - i * 0.08}>
@@ -239,7 +250,7 @@ function FireBarrel() {
           </mesh>
         ))}
       </group>
-      <pointLight ref={light} position-y={1.5} color="#ff9a3c" distance={11} intensity={13} />
+      {hasLamps && <pointLight ref={light} position-y={1.5} color="#ff9a3c" distance={11} intensity={13} />}
     </group>
   );
 }
@@ -275,34 +286,38 @@ function HumanCannon() {
   });
   return (
     <group position={[x, 0, z]}>
-      <mesh castShadow receiveShadow position-y={0.32}>
-        <boxGeometry args={[2.3, 0.3, 1.1]} />
-        <meshStandardMaterial color={WOOD} roughness={0.9} />
-      </mesh>
-      {[-0.68, 0.68].flatMap((side) =>
-        [-0.7, 0.7].map((wheelX) => (
-          <mesh key={`${side}:${wheelX}`} castShadow position={[wheelX, 0.36, side]} rotation-x={Math.PI / 2}>
-            <cylinderGeometry args={[0.36, 0.36, 0.14, 12]} />
-            <meshStandardMaterial color="#d8402a" roughness={0.8} />
-          </mesh>
-        )),
-      )}
+      <Baked>
+        <mesh castShadow receiveShadow position-y={0.32}>
+          <boxGeometry args={[2.3, 0.3, 1.1]} />
+          <meshStandardMaterial color={WOOD} roughness={0.9} />
+        </mesh>
+        {[-0.68, 0.68].flatMap((side) =>
+          [-0.7, 0.7].map((wheelX) => (
+            <mesh key={`${side}:${wheelX}`} castShadow position={[wheelX, 0.36, side]} rotation-x={Math.PI / 2}>
+              <cylinderGeometry args={[0.36, 0.36, 0.14, 12]} />
+              <meshStandardMaterial color="#d8402a" roughness={0.8} />
+            </mesh>
+          )),
+        )}
+      </Baked>
       <group ref={barrel}>
         <group position={[0.35, 1.25, 0]} rotation-z={angle}>
-          <mesh castShadow rotation-z={-Math.PI / 2}>
-            <cylinderGeometry args={[0.52, 0.6, 2.2, 16, 1, true]} />
-            <meshStandardMaterial color="#2e6f93" roughness={0.5} side={2} />
-          </mesh>
-          {[-0.75, 0, 0.75].map((ring) => (
-            <mesh key={ring} castShadow position-x={ring} rotation-y={Math.PI / 2}>
-              <torusGeometry args={[0.57, 0.07, 8, 18]} />
-              <meshStandardMaterial color="#f5c400" roughness={0.5} />
+      <Baked>
+            <mesh castShadow rotation-z={-Math.PI / 2}>
+              <cylinderGeometry args={[0.52, 0.6, 2.2, 16, 1, true]} />
+              <meshStandardMaterial color="#2e6f93" roughness={0.5} side={2} />
             </mesh>
-          ))}
-          <mesh castShadow position-x={-1.08}>
-            <sphereGeometry args={[0.6, 14, 10]} />
-            <meshStandardMaterial color="#2e6f93" roughness={0.5} />
-          </mesh>
+            {[-0.75, 0, 0.75].map((ring) => (
+              <mesh key={ring} castShadow position-x={ring} rotation-y={Math.PI / 2}>
+                <torusGeometry args={[0.57, 0.07, 8, 18]} />
+                <meshStandardMaterial color="#f5c400" roughness={0.5} />
+              </mesh>
+            ))}
+            <mesh castShadow position-x={-1.08}>
+              <sphereGeometry args={[0.6, 14, 10]} />
+              <meshStandardMaterial color="#2e6f93" roughness={0.5} />
+            </mesh>
+      </Baked>
         </group>
       </group>
       <group position={[-1.3, 0, -1.2]}>

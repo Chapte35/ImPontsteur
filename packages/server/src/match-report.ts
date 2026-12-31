@@ -15,10 +15,19 @@ function award(
 
 const plural = (count: number, word: string): string => `${count} ${word}${count > 1 ? 's' : ''}`;
 
-export function createReport(people: Person[], hasImpostors: boolean, success: boolean, log: LogEntry[]): MatchResult {
+interface Outcome {
+  success: boolean;
+  /** Trop de convois à l'eau : la partie s'est arrêtée avant le dernier. */
+  isShutDown: boolean;
+  secrets: MatchResult['secrets'];
+}
+
+export function createReport(people: Person[], { success, isShutDown, secrets }: Outcome, log: LogEntry[]): MatchResult {
   const headline = success
     ? 'Le dernier convoi est livré. Le pont tient, on ne sait pas comment.'
-    : hasImpostors
+    : isShutDown
+      ? 'Deux convois à l’eau, la mairie ferme le chantier. Le troisième a pris le ferry.'
+    : people.some((person) => person.isImpostor)
       ? 'Le dernier convoi gît dans la rivière. Quelqu’un est très content.'
       : 'Le dernier convoi gît dans la rivière. Et cette fois, impossible d’accuser un traître.';
   return {
@@ -32,7 +41,9 @@ export function createReport(people: Person[], hasImpostors: boolean, success: b
       ...award(people, 'Passager clandestin', 'rides', (count) => plural(count, 'convoi') + ` emprunté${count > 1 ? 's' : ''}`),
       ...award(people, 'Maître-nageur', 'rescues', (count) => plural(count, 'collègue') + ` repêché${count > 1 ? 's' : ''}`),
       ...award(people, 'Champion de plongeon', 'falls', (count) => plural(count, 'chute')),
+      ...award(people, 'Ennemi des mouettes', 'gulls', (count) => plural(count, 'mouette') + ` chassée${count > 1 ? 's' : ''}`),
     ],
+    secrets,
     log,
   };
 }

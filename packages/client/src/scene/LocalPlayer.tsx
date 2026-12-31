@@ -12,8 +12,10 @@ import type { Controls, InputSource } from '../input/InputSource';
 import { CombinedSource } from '../input/CombinedSource';
 import { GamepadSource } from '../input/GamepadSource';
 import { KeyboardMouseSource } from '../input/KeyboardMouseSource';
+import { TouchSource } from '../input/TouchSource';
 
 const CAMERA = { distance: 6.4, height: 1.2, minPitch: -0.3, maxPitch: 1.25, minY: 0.35 };
+const CRANE_VIEW = { distance: 13.5, aimHeight: 0.6 };
 /** Tangage de caméra pour lequel le personnage regarde droit devant lui. */
 const LEVEL_PITCH = 0.3;
 /** Une fenêtre est ouverte : le personnage attend, bras ballants. */
@@ -35,7 +37,7 @@ const FALLING_Y = -0.5;
 
 /** Lit les commandes, envoie l'intention au serveur et place la caméra. Ne rend rien. */
 export function LocalPlayer() {
-  const input = useMemo<InputSource>(() => new CombinedSource([new KeyboardMouseSource(), new GamepadSource()]), []);
+  const input = useMemo<InputSource>(() => new CombinedSource([new KeyboardMouseSource(), new GamepadSource(), new TouchSource()]), []);
   const { camera, gl } = useThree();
   const { gorge, area } = useLevel();
   // Regard initial vers le pont (+X).
@@ -93,6 +95,19 @@ export function LocalPlayer() {
       const { x, y, z } = position.current;
       const horizontal = Math.cos(pitch) * CAMERA.distance;
       const cameraY = y + CAMERA.height + Math.sin(pitch) * CAMERA.distance;
+      if (me.crane && live.crane) {
+        // Aux commandes de la grue, on suit le crochet : c'est lui qu'on conduit.
+        const [hookX, hookY, hookZ] = live.crane;
+        const aim = CRANE_VIEW.aimHeight + hookY * 0.5;
+        goal.current.set(
+          hookX + Math.sin(yaw) * Math.cos(pitch) * CRANE_VIEW.distance,
+          Math.max(1.5, aim + Math.sin(pitch) * CRANE_VIEW.distance),
+          hookZ + Math.cos(yaw) * Math.cos(pitch) * CRANE_VIEW.distance,
+        );
+        target.current.set(hookX, aim, hookZ);
+        moveCamera(camera, goal.current, target.current, 1 - Math.exp(-delta * 9));
+        return;
+      }
       goal.current.set(
         x + Math.sin(yaw) * horizontal,
         y > FALLING_Y ? Math.max(CAMERA.minY, cameraY) : cameraY,

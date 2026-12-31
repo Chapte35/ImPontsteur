@@ -52,7 +52,9 @@ export function Blueprints() {
   const isForeman = useGameStore(
     (state) => state.game.people.find((person) => person.id === state.playerId)?.job === 'foreman',
   );
-  const isVisible = useGameStore((state) => state.game.phase === 'build' && (!state.game.plansHidden || isForeman));
+  const isVisible = useGameStore(
+    ({ game }) => game.phase === 'build' && ((!game.plansHidden && !game.mondayRules.includes('noPlans')) || isForeman),
+  );
   const day = useGameStore((state) => state.game.day);
   const carrying = becomes(useGameStore((state) => state.me.carrying));
   const targetId = useGameStore((state) => state.me.targetId);

@@ -26,7 +26,8 @@ export function Key({ action, label, isMain, isDanger, children }: KeyProps) {
 /** Les quatre directions en un seul bloc : ZQSD chez nous, WASD ailleurs, un stick à la manette. */
 export function useMoveLabel(): string {
   const { forward, left, back, right } = useKeyLabels();
-  const isPad = useDevice((state) => state.device === 'gamepad');
-  if (isPad) return 'Stick G';
+  const device = useDevice((state) => state.device);
+  if (device === 'gamepad') return 'Stick G';
+  if (device === 'touch') return 'Pouce gauche';
   return [forward, left, back, right].join(forward.length + left.length + back.length + right.length > 4 ? ' ' : '');
 }

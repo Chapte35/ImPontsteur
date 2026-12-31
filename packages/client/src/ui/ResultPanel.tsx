@@ -1,5 +1,6 @@
 import { send } from '../game/connection';
 import { useGameStore } from '../game/store';
+import { openMenu } from './actions';
 
 export function ResultPanel() {
   const result = useGameStore((state) => state.game.result);
@@ -23,6 +24,18 @@ export function ResultPanel() {
           </li>
         ))}
       </ul>
+      {result.secrets.length > 0 && (
+        <>
+          <h3>Objectifs secrets</h3>
+          <ul className="confessions">
+            {result.secrets.map(({ name, day, text }) => (
+              <li key={`${name}:${day}`}>
+                <b>J{day}</b> <strong>{name}</strong> : {text.charAt(0).toLowerCase() + text.slice(1)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <h3>Tout ce qu’on vous a caché</h3>
       <ol className="log">
         {result.log.map((entry, i) => (
@@ -32,9 +45,14 @@ export function ResultPanel() {
           </li>
         ))}
       </ol>
-      <button type="button" className="primary" onClick={() => send({ type: 'ready' })}>
-        Rejouer
-      </button>
+      <div className="lobby-buttons">
+        <button type="button" className="primary" onClick={() => send({ type: 'ready' })}>
+          Rejouer
+        </button>
+        <button type="button" onClick={() => openMenu('career')}>
+          Voir mon CV
+        </button>
+      </div>
     </section>
   );
 }

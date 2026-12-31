@@ -17,7 +17,7 @@ let nextId = 1;
 
 function createPerson(name: string, job: JobId, color: string): Person {
   const id = `npc-${nextId++}`;
-  return new Person({ id, name, job, color, npc: true, bot: false, ready: false, suspended: false, held: null }, 0);
+  return new Person({ id, name, job, color, npc: true, bot: false, away: false, ready: false, suspended: false, held: null, hat: 'job', title: '' }, 0);
 }
 
 /** Les parasites du chantier : ils arrivent, ils gênent, ils repartent. */

@@ -1,6 +1,9 @@
 import { BufferAttribute, BufferGeometry, CylinderGeometry, Group, LatheGeometry, Mesh, MeshStandardMaterial, SphereGeometry, Vector2 } from 'three';
 
-export type HatId = 'helmet' | 'toque';
+import { TROPHIES, trophyGeometry } from './headwear';
+import type { TrophyId } from './headwear';
+
+export type HatId = 'helmet' | 'toque' | TrophyId;
 
 /**
  * Où se pose un couvre-chef, dans la pose de repos. Tous les ouvriers ont le même crâne : se caler
@@ -9,10 +12,9 @@ export type HatId = 'helmet' | 'toque';
 export const HAT_SEAT = { y: 1.84, z: 0.02 } as const;
 
 /** Intérieur de chaque chapeau : demi-ellipsoïde au-dessus du bord. */
-export const CAVITY: Record<HatId, { radius: number; height: number }> = {
-  helmet: { radius: 0.6, height: 0.5 },
-  toque: { radius: 0.56, height: 0.5 },
-};
+const CAVITIES = { helmet: { radius: 0.6, height: 0.5 }, toque: { radius: 0.56, height: 0.5 } };
+/** Les chapeaux gagnés se posent tous sur la même calotte que le casque : une seule forme à vérifier. */
+export const cavityOf = (hat: HatId): { radius: number; height: number } => (hat === 'toque' ? CAVITIES.toque : CAVITIES.helmet);
 /** Jeu entre le crâne et le chapeau, pour que rien ne scintille ni ne dépasse. */
 const CLEARANCE = 0.9;
 /** On rentre les cheveux un peu avant le bord : un triangle à cheval dessus percerait sinon la coque. */
@@ -21,12 +23,12 @@ const TUCK_FROM = -0.03;
 const SHELL = 0.012;
 
 const HELMET = {
-  dome: new SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(CAVITY.helmet.radius, CAVITY.helmet.height, CAVITY.helmet.radius),
+  dome: new SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(CAVITIES.helmet.radius, CAVITIES.helmet.height, CAVITIES.helmet.radius),
   /** Nervure centrale : la même coque, plus fine et à peine plus haute. */
-  crest: new SphereGeometry(1, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.1, CAVITY.helmet.height + 0.05, CAVITY.helmet.radius + 0.045),
+  crest: new SphereGeometry(1, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.1, CAVITIES.helmet.height + 0.05, CAVITIES.helmet.radius + 0.045),
   ribs: [-1, 1].map((side) =>
     new SphereGeometry(1, 12, 10, 0, Math.PI * 2, 0, Math.PI / 2)
-      .scale(0.055, CAVITY.helmet.height - 0.035, CAVITY.helmet.radius - 0.06)
+      .scale(0.055, CAVITIES.helmet.height - 0.035, CAVITIES.helmet.radius - 0.06)
       .rotateZ(-side * 0.12)
       .translate(side * 0.23, 0.012, 0),
   ),
@@ -41,6 +43,8 @@ const HELMET = {
     28,
   ),
 };
+
+const BAND = new CylinderGeometry(0.625, 0.625, 0.1, 26, 1, true);
 
 const TOQUE = {
   band: new CylinderGeometry(0.61, 0.61, 0.2, 24),
@@ -100,7 +104,21 @@ function createToque(color: string): Group {
   ]);
 }
 
-export const createHat = (hat: HatId, color: string): Group => (hat === 'toque' ? createToque(color) : createHelmet(color));
+/** Chapeau gagné : une calotte, un bandeau à la couleur du joueur, et l'exploit posé dessus. */
+function createTrophy(id: TrophyId, color: string): Group {
+  const isGold = id === 'golden';
+  const cap = new MeshStandardMaterial({ color: TROPHIES[id].cap ?? color, roughness: isGold ? 0.25 : 0.7, metalness: isGold ? 0.55 : 0 });
+  return assemble([
+    { geometry: HELMET.dome, material: cap },
+    { geometry: BAND, material: new MeshStandardMaterial({ color, roughness: 0.6 }), y: 0.03 },
+    { geometry: trophyGeometry(id), material: new MeshStandardMaterial({ vertexColors: true, roughness: isGold ? 0.3 : 0.75, metalness: isGold ? 0.5 : 0 }) },
+  ]);
+}
+
+export function createHat(hat: HatId, color: string): Group {
+  if (hat === 'toque') return createToque(color);
+  return hat === 'helmet' ? createHelmet(color) : createTrophy(hat, color);
+}
 
 const tucked = new WeakMap<BufferGeometry, Map<HatId, BufferGeometry>>();
 
@@ -108,8 +126,8 @@ const tucked = new WeakMap<BufferGeometry, Map<HatId, BufferGeometry>>();
 export function tuckHair(head: BufferGeometry, hat: HatId): BufferGeometry {
   const known = tucked.get(head)?.get(hat);
   if (known) return known;
-  const radius = CAVITY[hat].radius * CLEARANCE - SHELL;
-  const height = CAVITY[hat].height * CLEARANCE - SHELL;
+  const radius = cavityOf(hat).radius * CLEARANCE - SHELL;
+  const height = cavityOf(hat).height * CLEARANCE - SHELL;
   const source = head.getAttribute('position');
   const positions = new Float32Array(source.count * 3);
   for (let i = 0; i < source.count; i++) {

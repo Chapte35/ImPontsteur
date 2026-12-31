@@ -8,7 +8,9 @@ import type { Group, Mesh } from 'three';
 import { live, onFx } from '../game/live';
 import { useGameStore } from '../game/store';
 import { useLevel } from '../game/useLevel';
+import { useQuality } from '../game/useQuality';
 import { createRandom, createTerrain, gorgeCenter, groundHeight } from './landscape';
+import { Baked } from './Baked';
 import { Camp } from './Camp';
 import { Fences } from './Fences';
 import { getLandmark, isGlowing } from './landmarks';
@@ -113,16 +115,18 @@ function Pier({ x, index, isMossy }: { x: number; index: number; isMossy: boolea
   }, [x, isMossy]);
   return (
     <group ref={group}>
-      {blocks.map(({ key, position, size, color }) => (
-        <mesh key={key} position={position} castShadow receiveShadow>
-          <boxGeometry args={[...size]} />
-          <meshStandardMaterial color={color} roughness={1} />
+      <Baked>
+        {blocks.map(({ key, position, size, color }) => (
+          <mesh key={key} position={position} castShadow receiveShadow>
+            <boxGeometry args={[...size]} />
+            <meshStandardMaterial color={color} roughness={1} />
+          </mesh>
+        ))}
+        <mesh position={[x, -0.21, 0]} castShadow receiveShadow>
+          <boxGeometry args={[PIER_SIZE.x, 0.42, PIER_SIZE.z + 0.4]} />
+          <meshStandardMaterial color="#cfc6b8" roughness={1} />
         </mesh>
-      ))}
-      <mesh position={[x, -0.21, 0]} castShadow receiveShadow>
-        <boxGeometry args={[PIER_SIZE.x, 0.42, PIER_SIZE.z + 0.4]} />
-        <meshStandardMaterial color="#cfc6b8" roughness={1} />
-      </mesh>
+      </Baked>
     </group>
   );
 }
@@ -187,13 +191,16 @@ function Nature({ level, theme }: { level: Level; theme: Theme }) {
     }
     return { fields: [...result], landmarks: placed };
   }, [level, theme]);
+  const { density } = useQuality();
+  /** Le hasard a déjà mélangé les emplacements : en garder le début éclaircit sans faire de trou. */
+  const thin = (placements: Placement[]): Placement[] => placements.slice(0, Math.ceil(placements.length * density));
   return (
     <>
       {fields.map(([name, placements]) => (
-        <PropField key={name} name={name} placements={placements} castShadow={!name.startsWith('mountain')} tint={theme.tint} />
+        <PropField key={name} name={name} placements={name.startsWith('mountain') || name.startsWith('hills') ? placements : thin(placements)} castShadow={!name.startsWith('mountain')} tint={theme.tint} />
       ))}
       {landmarks.map(({ id, placements }) => (
-        <LandmarkField key={id} id={id} placements={placements} />
+        <LandmarkField key={id} id={id} placements={thin(placements)} />
       ))}
     </>
   );
@@ -262,15 +269,23 @@ function Puddles() {
 
 /** Décor immobile de la zone de jeu. Ce qui se bouscule est une entité du serveur. */
 function FixedDecor() {
-  return useLevel().decor.filter((item) => item.mass === null).map(({ id, model, position, rotation, scale }) => (
-    <Prop key={id} name={model} position={[position.x, position.y, position.z]} rotation={rotation} scale={scale} />
-  ));
+  const { decor, size, blueprint } = useLevel();
+  return (
+    <Baked key={`${blueprint.id}:${size}`}>
+      {decor
+        .filter((item) => item.mass === null)
+        .map(({ id, model, position, rotation, scale }) => (
+          <Prop key={id} name={model} position={[position.x, position.y, position.z]} rotation={rotation} scale={scale} />
+        ))}
+    </Baked>
+  );
 }
 
 /** Ampoules des lampadaires, au bout du bras : la nuit, elles éclairent vraiment la route. */
 function Lamps() {
   const { decor } = useLevel();
   const isNight = useTheme().hasStars;
+  const { hasLamps } = useQuality();
   return decor
     .filter((item) => item.model === 'streetlight')
     .map(({ id, position, rotation, scale }) => {
@@ -284,7 +299,7 @@ function Lamps() {
             <sphereGeometry args={[0.13, 8, 6]} />
             <meshBasicMaterial color={isNight ? '#ffe7a8' : '#fff6da'} />
           </mesh>
-          {isNight && <pointLight color="#ffd68a" intensity={38} distance={15} decay={1.7} position-y={-0.3} />}
+          {isNight && hasLamps && <pointLight color="#ffd68a" intensity={38} distance={15} decay={1.7} position-y={-0.3} />}
         </group>
       );
     });

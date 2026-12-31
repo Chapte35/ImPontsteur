@@ -1,4 +1,5 @@
 import {
+  CRANE,
   GORGE,
   HIGH_FIVE,
   IDLE_INTENT,
@@ -17,6 +18,7 @@ import {
 } from '@pont/shared';
 import type { ItemId, JointDef, Phase, PlayerIntent, SabotageId, SlotDef, StationDef, StationKind } from '@pont/shared';
 import type { Bridge, JointState } from './bridge';
+import type { Crane } from './crane';
 import { nearest } from './interactions';
 import type { Person } from './person';
 import type { Piece } from './piece';
@@ -39,7 +41,10 @@ export interface BotWorld {
   readonly isBoatComing: boolean;
   readonly boatZ: number;
   readonly isDuelOpen: boolean;
+  readonly crane: Crane | null;
   /** Dernières personnes vues à bricoler les attaches qui ont cédé. */
+  /** Le convoi de ce soir peut terminer la partie. */
+  readonly isDecisive: boolean;
   readonly suspects: readonly string[];
   random(): number;
   buy(sabotage: SabotageId): void;
@@ -148,7 +153,7 @@ export class BotBrain {
     if (person.isImpostor && (yield* this.betray())) return;
     if (yield* this.helpCarrier()) return;
     if (world.hasSunkenPier && (yield* this.holdMachine(['winch'], () => world.hasSunkenPier, 30))) return;
-    if (world.yard.nextLift && (yield* this.holdMachine(['crane', 'hook'], () => world.yard.nextLift !== null, TWO_PERSON_PATIENCE))) return;
+    if (world.crane?.nextSlot && !world.crane.operator && (yield* this.operateCrane(world.crane))) return;
     if (yield* this.fixSomething()) return;
     if (yield* this.placeSomething()) return;
     if (yield* this.inspectSomething()) return;
@@ -263,6 +268,42 @@ export class BotBrain {
         this.act({ use: !this.person.mustRelease });
         yield;
       }
+    });
+    return true;
+  }
+
+  /** Pilote la grue jusqu'au dernier bloc. Un bot est prudent ; ça ne protège pas ceux qui passent dessous. */
+  private *operateCrane(crane: Crane): Generator<undefined, boolean, undefined> {
+    const post = this.station('crane');
+    const yard = this.station('hook');
+    if (!post || !yard || this.isBusy(post.id)) return false;
+    yield* this.returnToBank();
+    yield* this.claim(post.id, function* (this: BotBrain): Routine {
+      yield* this.goToStation(post);
+      const isDriving = (): boolean => crane.operator === this.person;
+      if (crane.operator !== null) return;
+      yield* this.press('use');
+      for (let t = 0; t < 120 && isDriving() && crane.nextSlot; t += DT) {
+        const goal = crane.hasBlock ? crane.nextSlot.center : yard.position;
+        const { x, y, z } = crane.position;
+        // Viser avec le crochet, qui a toujours un temps de retard, ferait tourner le bloc en rond.
+        const [dx, dz] = [goal.x - crane.trolleyPosition.x, goal.z - crane.trolleyPosition.z];
+        const distance = Math.hypot(dx, dz);
+        // On arrive en douceur : c'est le seul moyen de ne pas jouer au pendule.
+        const pace = Math.min(1, distance / 4);
+        const isAbove = Math.hypot(goal.x - x, goal.z - z) < (crane.hasBlock ? CRANE.placeReach * 0.8 : 1);
+        const cruise = crane.hasBlock ? 4.2 : 3;
+        const isReady = crane.hasBlock ? crane.view.canPlace && isAbove : crane.view.canGrab && isAbove;
+        this.act({
+          moveX: distance > 0.15 ? (dx / distance) * pace : 0,
+          moveZ: distance > 0.15 ? (dz / distance) * pace : 0,
+          jump: !isAbove && y < cruise,
+          inspect: isAbove || y > cruise + 0.6,
+          use: isReady && !this.person.intent.use,
+        });
+        yield;
+      }
+      if (isDriving()) yield* this.press('drop');
     });
     return true;
   }
@@ -508,8 +549,7 @@ export class BotBrain {
   /** Le traître travaille pour de vrai, et glisse un sale coup de temps en temps. Retourne true s'il a agi. */
   private *betray(): Generator<undefined, boolean, undefined> {
     const { world, person } = this;
-    const isLastDay = world.day === MATCH.days;
-    if (world.random() > (isLastDay ? 0.55 : 0.22)) return false;
+    if (world.random() > (world.isDecisive ? 0.55 : 0.22)) return false;
     // La rouille n'a d'effet que si elle a deux nuits devant elle.
     const affordable = SABOTAGES.filter(
       ({ id, cost }) => cost <= person.money && (id !== 'rust' || world.day === 1) && (id !== 'shoddy' || world.day > 1),

@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { FURNITURE, ITEMS } from '@pont/shared';
+import { FURNITURE, ITEMS, MONDAY } from '@pont/shared';
 import type { EntityInfo, ItemId, PieceKind, SlotDef, Vec3 } from '@pont/shared';
 import { hullShape } from './model-shapes';
 
@@ -14,6 +14,11 @@ function createShape(item: ItemId, size: Vec3, isFragment: boolean): RAPIER.Coll
   if (!spec || isFragment) return RAPIER.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2);
   // Le modèle est tourné, puis étiré à la taille de l'emplacement.
   return hullShape(spec.model, { x: size.x / spec.x, y: spec.scaleY, z: size.z / spec.z }, -size.y / 2, spec.rotation);
+}
+
+export function setBounciness(collider: RAPIER.Collider, isBouncy: boolean): void {
+  collider.setRestitution(isBouncy ? MONDAY.bounce : 0.1);
+  collider.setRestitutionCombineRule(isBouncy ? RAPIER.CoefficientCombineRule.Max : RAPIER.CoefficientCombineRule.Average);
 }
 
 let nextId = 1;

@@ -16,10 +16,7 @@ export interface Controls {
   lookPitch: number;
 }
 
-/**
- * Le seul contrat entre un périphérique et le jeu. Pour le mobile : écrire une
- * TouchSource (joystick + boutons) et la fournir à la place de KeyboardMouseSource.
- */
+/** Le seul contrat entre un périphérique (clavier, manette, écran tactile) et le jeu. */
 export interface InputSource {
   attach(element: HTMLElement): () => void;
   read(): Controls;

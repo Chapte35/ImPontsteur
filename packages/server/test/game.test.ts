@@ -247,6 +247,20 @@ test('le boulon foireux passe inaperçu, sauf à l’inspection', () => {
   assert.ok(notices.some((notice) => notice.to === 'ana' && notice.text.includes('plastique')));
 });
 
+test('un pont qui lâche désigne deux personnes, dont celle qui a serré', () => {
+  const { game } = createGame(['ana', 'bob', 'cleo']);
+  for (const id of ['ana', 'bob', 'cleo']) game.toggleReady(id);
+  // Pas de mouette : elle partirait avec les planches du test.
+  (game as unknown as { seagull: { clear(): void } }).seagull.clear();
+  build(game, 'ana', ['girder', 'plank']);
+  boltAll(game, 'ana');
+  walkTo(game, 'ana', -20, 3);
+  for (const { id } of JOINTS.filter((joint) => joint.span === 0).slice(0, 2)) sabotage(game, 'bob', 'loosen', id);
+  runTest(game);
+  assert.deepEqual(game.state.crossings, [false]);
+  assert.match(game.state.clue ?? '', /entre les mains de ana ou de bob/);
+});
+
 test('un honnête ouvrier ne peut ni acheter ni saboter', () => {
   const { game, privates } = createGame(['ana', 'bob', 'cleo']);
   for (const id of ['ana', 'bob', 'cleo']) game.toggleReady(id);
@@ -390,14 +404,14 @@ test('camp choisi à l’entraînement, mais jamais à plusieurs humains', () =>
   const { game, privates } = createGame(['ana']);
   game.addBot();
   game.addBot();
-  game.nextPracticeRole();
+  game.setup('practiceRole', 'impostor');
   assert.equal(game.state.practiceRole, 'impostor');
   game.toggleReady('ana');
   run(game, 0.2);
   assert.equal(privates.get('ana')?.role, 'impostor');
 
   const duo = createGame(['ana', 'bob']).game;
-  duo.nextPracticeRole();
+  duo.setup('practiceRole', 'impostor');
   assert.equal(duo.state.practiceRole, 'random');
 });
 

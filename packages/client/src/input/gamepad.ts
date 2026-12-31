@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { isPhone } from '../game/quality';
 import type { Action } from '../game/settings';
 
 /** Disposition standard des navigateurs : Xbox, PlayStation et Switch Pro y sont ramenées. */
@@ -20,6 +21,7 @@ export const PAD_BINDINGS: Partial<Record<Action, { button: number; label: strin
   sabotage: { button: 4, label: 'LB' },
   inspect: { button: 5, label: 'RB' },
   view: { button: 6, label: 'LT' },
+  photo: { button: 7, label: 'RT' },
   help: { button: 8, label: 'Select' },
   ready: { button: 9, label: 'Start' },
   emote: { button: 10, label: 'L3' },
@@ -28,10 +30,10 @@ export const PAD_BINDINGS: Partial<Record<Action, { button: number; label: strin
 
 const STICK_DEAD_ZONE = 0.18;
 
-export type Device = 'keyboard' | 'gamepad';
+export type Device = 'keyboard' | 'gamepad' | 'touch';
 
 /** Dernier périphérique touché : c'est lui qui décide des touches affichées. */
-export const useDevice = create<{ device: Device }>(() => ({ device: 'keyboard' }));
+export const useDevice = create<{ device: Device }>(() => ({ device: isPhone() ? 'touch' : 'keyboard' }));
 
 export function setDevice(device: Device): void {
   if (useDevice.getState().device === device) return;
@@ -57,8 +59,10 @@ export const isPadInMenu = (): boolean =>
   useDevice.getState().device === 'gamepad' && document.activeElement instanceof HTMLElement && document.activeElement !== document.body;
 
 export function rumble(strength: number): void {
-  if (useDevice.getState().device !== 'gamepad') return;
+  const { device } = useDevice.getState();
   const magnitude = Math.min(1, strength);
+  if (device === 'touch') navigator.vibrate?.(Math.round(magnitude * 90));
+  if (device !== 'gamepad') return;
   void activePad()
     ?.vibrationActuator?.playEffect('dual-rumble', { duration: 120 + magnitude * 320, strongMagnitude: magnitude, weakMagnitude: magnitude * 0.6 })
     .catch(() => undefined);
