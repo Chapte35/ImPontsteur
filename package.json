@@ -1,0 +1,25 @@
+{
+  "name": "pont-imposteur",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n serveur,client \"npm run dev -w @pont/server\" \"npm run dev -w @pont/client\"",
+    "build": "npm run build -w @pont/client",
+    "start": "npm run start -w @pont/server",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run test -w @pont/server"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "concurrently": "^10.1.0",
+    "tsx": "^4.23.18",
+    "typescript": "^7.1.2"
+  }
+}
