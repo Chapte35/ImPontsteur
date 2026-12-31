@@ -92,8 +92,8 @@ const ENTRIES: readonly Entry[] = [
   streetlight(-43, 3.4),
   streetlight(-54.6, -3.4),
   streetlight(-62, 3.6),
-  ['flag_blue', -41, -3.2, HALF_TURN, 7],
-  ['flag_yellow', -38, -3.2, HALF_TURN, 7],
+  ['flag_blue', -36.6, -3.3, HALF_TURN, 7],
+  ['flag_yellow', -36.6, 3.4, HALF_TURN, 7],
   // Pied du pont
   ['flag_red', -13.2, 5.9, HALF_TURN, 7],
   ['flag_red', -13.2, -5.9, HALF_TURN, 7],

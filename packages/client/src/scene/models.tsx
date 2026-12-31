@@ -1,4 +1,5 @@
-import { CHARACTERS } from '@pont/shared';
+import { JOBS } from '@pont/shared';
+import type { JobId } from '@pont/shared';
 import { useGLTF } from '@react-three/drei';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { Euler, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
@@ -7,12 +8,15 @@ import type { BufferGeometry, Material, Object3D } from 'three';
 
 const PROPS_URL = '/models/props.glb';
 export const ANIMATIONS_URL = '/models/animations.glb';
-export const characterUrl = (character: string): string => `/models/${character}.glb`;
+/** Un ouvrier par métier, plus le patron de la taverne. Fabriqués par tools/build-workers.mjs. */
+export type WorkerId = JobId | 'barkeeper';
+const WORKERS: readonly WorkerId[] = [...JOBS.map(({ id }) => id), 'barkeeper'];
+export const workerUrl = (worker: WorkerId): string => `/models/workers/${worker}.glb`;
 
 /** Fichiers non compressés : inutile d'aller chercher un décodeur sur un CDN. */
 export const useModel = (url: string) => useGLTF(url, false, false);
 
-for (const url of [PROPS_URL, ANIMATIONS_URL, ...CHARACTERS.map(characterUrl)]) useGLTF.preload(url, false, false);
+for (const url of [PROPS_URL, ANIMATIONS_URL, ...WORKERS.map(workerUrl)]) useGLTF.preload(url, false, false);
 
 export function enableShadows(object: Object3D, castShadow = true): void {
   object.traverse((child) => {

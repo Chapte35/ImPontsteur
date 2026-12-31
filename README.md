@@ -106,6 +106,7 @@ packages/
 - **Limites du terrain** : `getStaticBoxes` (serveur) et `Fences.tsx` (affichage) placent la même clôture au même endroit.
 - **Camp** : positions dans `packages/shared/src/camp.ts`, règles dans `camp-life.ts`, dessin dans `Tavern.tsx` et `Camp.tsx`.
 - **Hitbox** : `packages/server/src/model-shapes.ts` les tire directement des modèles 3D affichés.
+- **Ouvriers** : `tools/build-workers.mjs` assemble et habille un personnage par métier à partir du pack Adventurers (tenue, couleur de peau, accessoires). Le mode d'emploi est en tête du fichier. Les chapeaux sont dans `hats.ts`, et un test vérifie qu'aucun cheveu ne les traverse.
 - **Guide** : `packages/client/src/ui/Guide.tsx` lit les règles du jeu, il suit donc les réglages d'équilibrage tout seul.
 - **Décor** : `packages/shared/src/decor.ts`. Avec une masse, l'objet se bouscule ; sans, il bloque.
 - **Bots** : `packages/server/src/bot.ts`. Ils ne lisent jamais l'état caché d'une fixation.
@@ -123,5 +124,5 @@ packages/
 ## Crédits
 
 Modèles 3D et animations : Kay Lousberg (KayKit), licence CC0, www.kaylousberg.com
-Packs utilisés : Adventurers, Skeletons, Dungeon Remastered, Restaurant Bits, City Builder Bits, Medieval Hexagon, Prototype Bits, Furniture Bits, Halloween Bits.
+Packs utilisés : Adventurers, Dungeon Remastered, Restaurant Bits, City Builder Bits, Medieval Hexagon, Prototype Bits, Furniture Bits, Halloween Bits.
 Polices : Lilita One et Nunito, licence SIL OFL. Bruitages synthétisés dans le navigateur.

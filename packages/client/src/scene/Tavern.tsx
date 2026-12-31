@@ -8,7 +8,7 @@ import { TRACKS, jukebox } from '../audio/music';
 import { live, onFx } from '../game/live';
 import { useSettings } from '../game/settings';
 import { useGameStore } from '../game/store';
-import { ANIMATIONS_URL, Prop, characterUrl, useModel } from './models';
+import { ANIMATIONS_URL, Prop, useModel, workerUrl } from './models';
 import { createRig } from './person-rig';
 import { useSign } from './sign';
 
@@ -88,7 +88,7 @@ function Garland({ width }: { width: number }) {
 }
 
 function Barkeeper() {
-  const { scene } = useModel(characterUrl('barbarian'));
+  const { scene } = useModel(workerUrl('barkeeper'));
   const { animations } = useModel(ANIMATIONS_URL);
   const rig = useMemo(() => createRig(scene, { color: '#2e4a3a', hat: 'toque' }), [scene]);
   const mixer = useMemo(() => new AnimationMixer(rig.root), [rig]);

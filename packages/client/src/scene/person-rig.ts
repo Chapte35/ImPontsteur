@@ -1,5 +1,4 @@
 import {
-  Box3,
   BoxGeometry,
   CylinderGeometry,
   Group,
@@ -14,18 +13,11 @@ import {
 } from 'three';
 import type { Object3D } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { createHat, tuckHair } from './hats';
+import type { HatId } from './hats';
 import { enableShadows } from './models';
 
-/** Géométries partagées entre tous les ouvriers. Casque dimensionné pour une tête de largeur 1. */
-const HELMET = {
-  dome: new SphereGeometry(0.56, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-  brim: new CylinderGeometry(0.63, 0.63, 0.06, 16),
-  visor: new BoxGeometry(0.7, 0.05, 0.45),
-  ridge: new BoxGeometry(0.14, 0.62, 0.98),
-  band: new CylinderGeometry(0.56, 0.56, 0.2, 14),
-  tube: new CylinderGeometry(0.58, 0.5, 0.62, 12),
-  puff: new SphereGeometry(0.72, 10, 7).scale(1, 0.55, 1),
-};
+/** Géométries partagées entre tous les ouvriers. */
 const MUG = {
   cup: new CylinderGeometry(0.2, 0.17, 0.44, 9),
   foam: new SphereGeometry(0.2, 9, 5).scale(1, 0.5, 1),
@@ -50,21 +42,6 @@ export function aimBone(bone: Object3D, next: Object3D, direction: Vector3): voi
   bone.updateWorldMatrix(false, true);
 }
 
-function createHelmet(color: string): Group {
-  const helmet = new Group();
-  const material = new MeshStandardMaterial({ color, roughness: 0.35 });
-  const add = (mesh: Mesh, y: number, z = 0): void => {
-    mesh.position.set(0, y, z);
-    mesh.castShadow = true;
-    helmet.add(mesh);
-  };
-  add(new Mesh(HELMET.dome, material), 0);
-  add(new Mesh(HELMET.brim, material), 0.01);
-  add(new Mesh(HELMET.visor, material), 0.02, 0.5);
-  add(new Mesh(HELMET.ridge, material), 0.27);
-  return helmet;
-}
-
 function createHammer(): Group {
   const hammer = new Group();
   const handle = new Mesh(HAMMER.handle, new MeshStandardMaterial({ color: '#8a5a2b' }));
@@ -85,21 +62,6 @@ function createMagnifier(): Group {
   handle.position.y = 0.2;
   magnifier.add(ring, handle);
   return magnifier;
-}
-
-/** Toque de cuistot, avec un bandeau à la couleur du joueur : on doit toujours savoir qui c'est. */
-function createToque(color: string): Group {
-  const toque = new Group();
-  const white = new MeshStandardMaterial({ color: '#fffaf0', roughness: 0.9 });
-  const band = new Mesh(HELMET.band, new MeshStandardMaterial({ color, roughness: 0.6 }));
-  const tube = new Mesh(HELMET.tube, white);
-  const puff = new Mesh(HELMET.puff, white);
-  band.position.y = 0.06;
-  tube.position.y = 0.42;
-  puff.position.y = 0.86;
-  for (const mesh of [band, tube, puff]) mesh.castShadow = true;
-  toque.add(band, tube, puff);
-  return toque;
 }
 
 function createMug(): Group {
@@ -153,10 +115,10 @@ export interface Rig {
 
 export interface Outfit {
   color: string;
-  hat?: 'helmet' | 'toque';
+  hat?: HatId;
 }
 
-/** Clone un personnage, le coiffe d'un casque et lui met ses outils en main. */
+/** Clone un personnage, le coiffe et lui met ses outils en main. */
 export function createRig(source: Object3D, { color, hat = 'helmet' }: Outfit): Rig {
   const root = clone(source);
   enableShadows(root);
@@ -167,24 +129,16 @@ export function createRig(source: Object3D, { color, hat = 'helmet' }: Outfit): 
     return found;
   };
 
-  // Le casque se cale sur le haut du crâne, quel que soit le personnage.
-  const headBounds = new Box3();
   root.traverse((child) => {
+    if (!(child instanceof SkinnedMesh)) return;
     // La sphère englobante de la pose de repos ferait disparaître le perso en bord d'écran.
-    if (child instanceof SkinnedMesh) child.frustumCulled = false;
-    if (child instanceof Mesh && /_Head/.test(child.name)) {
-      child.geometry.computeBoundingBox();
-      if (child.geometry.boundingBox) headBounds.union(child.geometry.boundingBox);
-    }
+    child.frustumCulled = false;
+    if (child.name === 'Head') child.geometry = tuckHair(child.geometry, hat);
   });
-  const helmet = hat === 'toque' ? createToque(color) : createHelmet(color);
-  const center = headBounds.getCenter(new Vector3());
-  const width = headBounds.max.x - headBounds.min.x;
-  helmet.scale.setScalar(width * 0.88);
-  helmet.position.set(center.x, headBounds.max.y - width * 0.33, center.z);
-  root.add(helmet);
-  helmet.updateWorldMatrix(true, true);
-  bone('head').attach(helmet);
+  const headwear = createHat(hat, color);
+  root.add(headwear);
+  headwear.updateWorldMatrix(true, true);
+  bone('head').attach(headwear);
 
   const hammer = createHammer();
   const axe = createAxe();

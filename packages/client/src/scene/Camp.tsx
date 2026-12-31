@@ -8,7 +8,7 @@ import type { Group, PointLight } from 'three';
 import { onFx } from '../game/live';
 import { useGameStore } from '../game/store';
 import { useLevel } from '../game/useLevel';
-import { ANIMATIONS_URL, characterUrl, useModel } from './models';
+import { ANIMATIONS_URL, useModel, workerUrl } from './models';
 import { createRig } from './person-rig';
 import { useSign } from './sign';
 import { Tavern } from './Tavern';
@@ -202,7 +202,7 @@ function Banner() {
 
 function JobStand({ job, x, z }: { job: JobId; x: number; z: number }) {
   const spec = getJob(job);
-  const { scene } = useModel(characterUrl(spec.character));
+  const { scene } = useModel(workerUrl(job));
   const { animations } = useModel(ANIMATIONS_URL);
   const isMine = useGameStore((state) => state.game.people.find((person) => person.id === state.playerId)?.job === job);
   const rig = useMemo(() => createRig(scene, { color: '#e9e4d4', hat: job === 'cook' ? 'toque' : 'helmet' }), [scene, job]);

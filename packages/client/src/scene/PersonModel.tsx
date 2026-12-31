@@ -1,4 +1,4 @@
-import { CHOP, PLAYER, WORK, getJob } from '@pont/shared';
+import { CHOP, PLAYER, WORK } from '@pont/shared';
 import type { PersonInfo, Pose } from '@pont/shared';
 import { Html } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
@@ -7,7 +7,7 @@ import { AnimationMixer, LoopRepeat, Quaternion, Vector3 } from 'three';
 import type { AnimationAction } from 'three';
 import { live } from '../game/live';
 import { useGameStore } from '../game/store';
-import { ANIMATIONS_URL, characterUrl, useModel } from './models';
+import { ANIMATIONS_URL, useModel, workerUrl } from './models';
 import { aimBone, createRig } from './person-rig';
 import type { Rig } from './person-rig';
 
@@ -38,7 +38,7 @@ const CLIPS: Record<Pose, { clip: string; seconds?: number }> = {
 const UP = new Vector3(0, 1, 0);
 
 export function PersonModel({ person }: { person: PersonInfo }) {
-  const { scene } = useModel(characterUrl(getJob(person.job).character));
+  const { scene } = useModel(workerUrl(person.job));
   const { animations } = useModel(ANIMATIONS_URL);
   const isLocal = useGameStore((state) => state.playerId === person.id);
   const hat = person.job === 'cook' ? 'toque' : 'helmet';
